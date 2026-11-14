@@ -46,10 +46,10 @@ namespace polymer
 
         image_buffer & operator = (const image_buffer<T> & r)
         {
+            dims = r.dims;             // size the new buffer from the SOURCE (it used the old size and overran)
+            channels = r.channels;
             buffer = { new T[dims.x * dims.y * channels], delete_array() };
             alias = buffer.get();
-            dims = r.dims;
-            channels = r.channels;
             if (r.alias) std::memcpy(alias, r.alias, dims.x * dims.y * channels * sizeof(T));
             return *this;
         }
@@ -73,7 +73,9 @@ namespace polymer
         const T operator()(int y, int x) const { return alias[channels * (y * dims.x + x)]; }
         const T operator()(int y, int x, int channel) const { return alias[channels * (y * dims.x + x) + channel]; }
         T sample_nearest(const int y, const int x) const;
-        T sample_bilinear(const int y, const int x) const;
+        // Bilinear sample of channel 0 at continuous pixel coordinates (pixel centres on integers),
+        // clamped to the border
+        T sample_bilinear(const float y, const float x) const;
     };
 
     template<typename T>
@@ -85,17 +87,19 @@ namespace polymer
     }
 
     template<typename T>
-    T image_buffer<T>::sample_bilinear(const int y, const int x) const
+    T image_buffer<T>::sample_bilinear(const float y, const float x) const
     {
-        const int x0 = static_cast<int>(std::floor(x));
-        const int y0 = static_cast<int>(std::floor(y));
-        const int x1 = x0 + 1;
-        const int y1 = y0 + 1;
-        const float c0 = clamp(x - x0, 0.0f, 1.0f);
-        const float c1 = clamp(y - y0, 0.0f, 1.0f);
-
-        return (1.0f - c1) * ((1.0f - c0) * operator()(y0, x0) + c0 * operator()(y1, x0)) +
-            c1 * ((1.0f - c0) * operator()(y0, x1) + c0 * operator()(y1, x1));
+        const float cx = clamp(x, 0.0f, static_cast<float>(dims.x - 1));
+        const float cy = clamp(y, 0.0f, static_cast<float>(dims.y - 1));
+        const int x0 = static_cast<int>(std::floor(cx));
+        const int y0 = static_cast<int>(std::floor(cy));
+        const int x1 = std::min(x0 + 1, dims.x - 1);
+        const int y1 = std::min(y0 + 1, dims.y - 1);
+        const float fx = cx - x0;
+        const float fy = cy - y0;
+        const T top = (1.0f - fx) * operator()(y0, x0) + fx * operator()(y0, x1);
+        const T bottom = (1.0f - fx) * operator()(y1, x0) + fx * operator()(y1, x1);
+        return (1.0f - fy) * top + fy * bottom;
     }
 
     // crop
