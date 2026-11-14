@@ -36,8 +36,10 @@ namespace polymer
         if (flip) stbi_set_flip_vertically_on_load(1);
         else stbi_set_flip_vertically_on_load(0);
 
-        int width, height, nBytes;
+        int width = 0, height = 0, nBytes = 0;
         auto data = stbi_load_from_memory(binaryFile.data(), (int)binaryFile.size(), &width, &height, &nBytes, 0);
+        // A failed decode returns null and leaves the sizes unset; report it like a missing file
+        if (!data) throw std::runtime_error("could not decode image " + path + ": " + stbi_failure_reason());
         std::vector<uint8_t> d(width * height * nBytes);
         std::memcpy(d.data(), data, nBytes * width * height);
         stbi_image_free(data);
