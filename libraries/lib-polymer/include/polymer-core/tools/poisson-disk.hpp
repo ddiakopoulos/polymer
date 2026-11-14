@@ -6,6 +6,7 @@
 #ifndef polymer_poisson_disk_sampling_hpp
 #define polymer_poisson_disk_sampling_hpp
 
+#include <optional>
 #include "polymer-core/math/math-core.hpp"
 #include "polymer-core/math/math-primitives.hpp"
 #include "polymer-core/util/util.hpp"
@@ -71,6 +72,9 @@ namespace poisson
     {
         std::function<bool(float2)> in_bounds_callback;
 
+        // Set for a reproducible sample set; unset draws a fresh seed from std::random_device
+        std::optional<uint32_t> seed;
+
         // boundsFunction returns true if a point should be REJECTED (is outside valid region)
         // This is the inverse of in_bounds_callback which returns true if point is VALID
         std::function<bool(float2)> boundsFunction;
@@ -81,9 +85,8 @@ namespace poisson
 
             std::vector<float2> result;
 
-            // Random number generator
-            std::random_device rd;
-            std::mt19937 gen(rd());
+            // Seeded when `seed` is set (reproducible), else from std::random_device
+            std::mt19937 gen(seed ? *seed : std::random_device{}());
 
             float2 bounds_min = bounds.min();
             float2 bounds_max = bounds.max();
@@ -259,15 +262,17 @@ namespace poisson
     {
         std::function<bool(float3)> in_bounds_callback;
 
+        // Set for a reproducible sample set; unset draws a fresh seed from std::random_device
+        std::optional<uint32_t> seed;
+
         std::vector<float3> build(const aabb_3d & bounds, const std::vector<float3> & initial_set, int k, float separation)
         {
             using namespace detail;
 
             std::vector<float3> result;
 
-            // Random number generator
-            std::random_device rd;
-            std::mt19937 gen(rd());
+            // Seeded when `seed` is set (reproducible), else from std::random_device
+            std::mt19937 gen(seed ? *seed : std::random_device{}());
 
             float3 bounds_min = bounds.min();
             float3 bounds_max = bounds.max();
