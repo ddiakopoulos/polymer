@@ -6,6 +6,9 @@
 
 #pragma once
 
+#include <array>
+#include <cstring>
+
 #ifndef polymer_simplex_noise_hpp
 #define polymer_simplex_noise_hpp
 
@@ -158,8 +161,11 @@ namespace impl
     // Permutation table. This is just a random jumble of all numbers 0-255,
     // repeated twice to avoid wrapping the index at 255 for each lookup.
     // This needs to be exactly the same for all instances on all platforms,
-    // so it's easiest to just keep it as static explicit data.
-    static uint8_t s_perm_table[512] = {
+    // so it's easiest to just keep it as explicit data. It is an inline variable:
+    // ONE table per program. (It used to be `static`, which gave every translation
+    // unit its own copy while the noise functions, being inline, could run against
+    // any of them - a reseed reached some reads and not others.)
+    inline uint8_t s_perm_table[512] = {
         151,160,137,91,90,15,
         131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
         190, 6,148,247,120,234,75,0,26,197,62,94,252,219,203,117,35,11,32,57,177,33,
@@ -367,6 +373,29 @@ namespace impl
     }
     
 }
+
+// The current permutation table, by value. regenerate_permutation_table reseeds the one
+// program-wide table, so a caller that must not disturb other noise users saves it first and
+// restores it afterwards.
+struct permutation_table
+{
+    std::array<uint8_t, 512> p;
+};
+
+inline permutation_table save_permutation_table()
+{
+    permutation_table t;
+    std::memcpy(t.p.data(), impl::s_perm_table, sizeof(impl::s_perm_table));
+    return t;
+}
+
+inline void restore_permutation_table(const permutation_table & t)
+{
+    std::memcpy(impl::s_perm_table, t.p.data(), sizeof(impl::s_perm_table));
+}
+
+// The canonical table every program starts with (captured before main runs).
+inline const permutation_table default_permutation_table = save_permutation_table();
 
 inline void regenerate_permutation_table(std::mt19937 & gen)
 {
