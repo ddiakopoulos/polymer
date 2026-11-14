@@ -161,7 +161,12 @@ namespace polymer
             gen = std::mt19937_64(seed);
         }
         explicit uniform_random_gen(uint64_t seed) : gen(seed) {}
-        uniform_random_gen (const uniform_random_gen & r) {}
+        // Not copyable: a copy used to restart at the engine's default seed while assignment
+        // copied the state. Move a generator, or seed a new one, to get an independent stream.
+        uniform_random_gen(const uniform_random_gen &) = delete;
+        uniform_random_gen & operator = (const uniform_random_gen &) = delete;
+        uniform_random_gen(uniform_random_gen &&) = default;
+        uniform_random_gen & operator = (uniform_random_gen &&) = default;
         float random_float() { return full(gen); }
         float random_float(float max) { std::uniform_real_distribution<float> custom(0.f, max); return custom(gen); }
         float random_float(float min, float max) { std::uniform_real_distribution<float> custom(min, max); return custom(gen); }
