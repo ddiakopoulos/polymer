@@ -153,10 +153,10 @@ public:
     ~gl_handle() { if (handle) { factory_t::destroy(handle); handle = 0; } }
     gl_handle(const gl_handle & r) = delete;
     gl_handle & operator = (gl_handle & r) = delete;
-    gl_handle & operator = (gl_handle && r) { handle = r.handle; r.handle = 0; return *this; }
+    gl_handle & operator = (gl_handle && r) { if (this != &r) { if (handle) factory_t::destroy(handle); handle = r.handle; r.handle = 0; } return *this; }
     gl_handle(gl_handle && r) { handle = r.handle; r.handle = 0; }
     operator GLuint () const { if (!handle) factory_t::create(handle); return handle; }
-    gl_handle & operator = (GLuint & other) { handle = other; return *this; } // assumes ownership
+    gl_handle & operator = (GLuint & other) { if (handle && handle != other) factory_t::destroy(handle); handle = other; return *this; } // assumes ownership
     GLuint id() const { if (!handle) factory_t::create(handle); return handle; };
 };
 
@@ -219,6 +219,8 @@ struct gl_framebuffer : public gl_framebuffer_object
 struct gl_texture_2d : public gl_texture_2d_object
 {
     float width{ 0 }, height{ 0 };
+    GLenum storage_format{ 0 };     // sized format of the immutable storage (0 = none yet)
+    GLsizei storage_levels{ 0 };
     gl_texture_2d() = default;
     gl_texture_2d(GLuint id) : gl_texture_2d_object(id) { }
     gl_texture_2d(float width, float height) : width(width), height(height) {}
@@ -234,7 +236,18 @@ struct gl_texture_2d : public gl_texture_2d_object
         else if (internal_fmt == GL_DEPTH_COMPONENT) sized_fmt = GL_DEPTH_COMPONENT32F;
 
         GLsizei levels = createMipmap ? static_cast<GLsizei>(std::floor(std::log2(std::max(width, height)))) + 1 : 1;
-        glTextureStorage2D(*this, levels, sized_fmt, width, height);
+
+        // Storage is immutable: the same size, format and level count reuse it (a per-frame
+        // re-upload); anything else replaces the GL object, since storage cannot be respecified.
+        const bool same_storage = storage_format == sized_fmt && storage_levels == levels &&
+                                  this->width == static_cast<float>(width) && this->height == static_cast<float>(height);
+        if (!same_storage)
+        {
+            if (storage_format != 0) static_cast<gl_texture_2d_object &>(*this) = gl_texture_2d_object();
+            glTextureStorage2D(*this, levels, sized_fmt, width, height);
+            storage_format = sized_fmt;
+            storage_levels = levels;
+        }
         if (pixels) glTextureSubImage2D(*this, 0, 0, 0, width, height, format, type, pixels);
         glTextureParameteri(*this, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTextureParameteri(*this, GL_TEXTURE_MIN_FILTER, createMipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
@@ -302,7 +315,7 @@ struct gl_texture_3d
     gl_texture_3d(const gl_texture_3d &) = delete;
     gl_texture_3d & operator=(const gl_texture_3d &) = delete;
     gl_texture_3d(gl_texture_3d && r) { handle = r.handle; r.handle = 0; width = r.width; height = r.height; depth = r.depth; }
-    gl_texture_3d & operator=(gl_texture_3d && r) { handle = r.handle; r.handle = 0; width = r.width; height = r.height; depth = r.depth; return *this; }
+    gl_texture_3d & operator=(gl_texture_3d && r) { if (this != &r) { if (handle) glDeleteTextures(1, &handle); handle = r.handle; r.handle = 0; width = r.width; height = r.height; depth = r.depth; } return *this; }
     operator GLuint() const { return handle; }
     GLuint id() const { return handle; }
 
