@@ -272,11 +272,12 @@ namespace polymer
 
     inline void concatenate_geometry_inplace(geometry & base, const geometry & add)
     {
+        const uint32_t offset = static_cast<uint32_t>(base.vertices.size());   // taken BEFORE the append
         base.vertices.insert(base.vertices.end(), add.vertices.begin(), add.vertices.end());
         base.normals.insert(base.normals.end(), add.normals.begin(), add.normals.end());
         base.texcoord0.insert(base.texcoord0.end(), add.texcoord0.begin(), add.texcoord0.end());
         base.colors.insert(base.colors.end(), add.colors.begin(), add.colors.end());
-        for (auto & f : add.faces) base.faces.push_back({ (int)base.vertices.size() + f.x, (int)base.vertices.size() + f.y, (int)base.vertices.size() + f.z });
+        for (auto & f : add.faces) base.faces.push_back({ offset + f.x, offset + f.y, offset + f.z });
     }
 
     inline bool intersect_ray_mesh(const ray & ray,
