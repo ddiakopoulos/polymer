@@ -78,7 +78,7 @@ sample_engine_performance::sample_engine_performance() : polymer_app(1920, 1080,
     load_required_renderer_assets("../../assets/", *shaderMonitor);
     load_intrinsic_meshes("../../assets/");
 
-    scene.reset({width, height}, true);
+    scene.reset(true);
 
     boxDebugShader.reset(new gl_shader(basic_vert, basic_frag));
     boxDebugMesh = make_cube_mesh();

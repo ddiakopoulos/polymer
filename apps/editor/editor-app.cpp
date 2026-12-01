@@ -68,7 +68,7 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
     render_settings.shadow.enabled = true;
     render_settings.shadow.resolution = 4096;
 
-    the_scene.reset({ width, height }, true);
+    the_scene.reset(true);
 
     // Load all materials from the assets directory at startup
     the_scene.resolver->add_search_path(asset_base);
@@ -275,9 +275,7 @@ void scene_editor_app::import_scene(const std::string & path)
         gizmo->clear();
         renderer->release_targets();
 
-        int width, height;
-        glfwGetWindowSize(window, &width, &height);
-        the_scene.reset({ width, height }, false); // don't create implicit objects if importing
+        the_scene.reset(false); // don't create implicit objects if importing
 
         the_scene.import_environment(path);
 
@@ -513,7 +511,7 @@ void scene_editor_app::on_draw()
         {
             gizmo->clear();
 
-            the_scene.reset({ width, height }, true);
+            the_scene.reset(true);
             renderer->release_targets();
 
             glfwSetWindowTitle(window, "New Scene");

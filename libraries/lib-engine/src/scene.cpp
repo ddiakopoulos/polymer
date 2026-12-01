@@ -235,17 +235,12 @@ void scene::export_environment(const std::string & export_path)
     log::get()->engine_log->info("exporting {} took {}ms", export_path, t.get());
 }
 
-void scene::reset(int2 default_renderer_resolution, bool create_default_entities)
+void scene::reset(bool create_default_entities)
 {
     // Clear existing scene graph objects first
     graph.clear();
 
     graph.set_scene(this);  // Ensure graph has scene pointer
-
-    // Create renderer with the specified resolution (requires GL context to be current)
-    renderer_settings render_settings;
-    render_settings.renderSize = default_renderer_resolution;
-    renderer.reset(new pbr_renderer(render_settings));
 
     // Create collision system
     the_collision_system.reset(new collision_system(graph));

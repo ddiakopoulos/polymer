@@ -22,9 +22,12 @@
 
 #include "polymer-engine/asset/asset-handle.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
-#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/material-library.hpp"
 
+#include "polymer-gfx-gl/gl-loaders.hpp"
+#include "polymer-gfx-gl/gl-mesh-util.hpp"
+
+#include "polymer-core/util/file-io.hpp"
 #include "polymer-core/util/string-utils.hpp"
 
 #include "polymer-model-io/model-io.hpp"

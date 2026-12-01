@@ -8,7 +8,7 @@
 #include "polymer-gfx-gl/gl-api.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
 
-#include "polymer-engine/renderer/renderer-pbr.hpp"
+#include "polymer-engine/object.hpp"
 #include "polymer-engine/renderer/renderer-procedural-sky.hpp"
 #include "polymer-engine/renderer/renderer-uniforms.hpp"
 
@@ -49,16 +49,13 @@ namespace polymer
         procedural_skybox_component the_procedural_skybox;
         ibl_component the_cubemap;
 
-        renderer_settings settings;
-        std::unique_ptr<pbr_renderer> renderer;
         std::unique_ptr<collision_system> the_collision_system;
 
     public:
 
         scene()
         {
-            // Note: renderer and collision_system are created in reset()
-            // because OpenGL context must be current first
+            // Note: collision_system is created in reset()
             graph.set_scene(this);  // Wire up scene pointer
         }
 
@@ -73,12 +70,11 @@ namespace polymer
         void copy(entity src, entity dest);
         void destroy(entity e);
 
-        pbr_renderer * get_renderer() { return renderer.get(); }
         collision_system * get_collision_system() { return the_collision_system.get(); }
 
         scene_graph & get_graph() { return graph; }
 
-        void reset(int2 default_renderer_resolution, bool create_default_entities = false);
+        void reset(bool create_default_entities = false);
 
         // Called every frame to update all objects
         void update(float delta_time);

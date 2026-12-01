@@ -50,7 +50,7 @@ sample_engine_procedural_scene::sample_engine_procedural_scene() : polymer_app(1
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
 
-    the_scene.reset({width, height}, true);
+    the_scene.reset(true);
 
     create_handle_for_asset("debug-icosahedron", make_mesh_from_geometry(make_icosasphere(3))); // gpu mesh
     create_handle_for_asset("debug-icosahedron", make_icosasphere(3)); // cpu mesh

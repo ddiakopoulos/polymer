@@ -1,8 +1,7 @@
-#include "polymer-engine/renderer/renderer-pbr.hpp"
+#include "polymer-engine/object.hpp"
 #include "polymer-engine/material.hpp"
 #include "polymer-engine/shader.hpp"
 #include "polymer-engine/shader-library.hpp"
-#include "polymer-engine/scene.hpp"
 #include "polymer-engine/renderer/render-frame.hpp"
 
 using namespace polymer;
@@ -43,12 +42,6 @@ gl_shader & polymer_default_material::bind(const next::draw_item & item, const n
     return compiled_shader->shader;
 }
 
-void polymer_default_material::use()
-{
-    resolve_variants();
-    compiled_shader->shader.bind();
-}
-
 void polymer_default_material::resolve_variants()
 {
     if (!compiled_shader)
@@ -56,12 +49,6 @@ void polymer_default_material::resolve_variants()
         std::shared_ptr<gl_shader_asset> asset = shader.get();
         compiled_shader = asset->get_variant();
     }
-}
-
-uint32_t polymer_default_material::id()
-{
-    resolve_variants();
-    return compiled_shader->shader.handle();
 }
 
 /////////////////////////////
@@ -81,36 +68,12 @@ gl_shader & polymer_procedural_material::bind(const next::draw_item & item, cons
     return program;
 }
 
-void polymer_procedural_material::use()
-{
-    if (!shader.assigned()) return;
-    resolve_variants();
-    compiled_shader->shader.bind();
-    compiled_shader->shader.uniform("u_opacity", opacity);
-}
-
 void polymer_procedural_material::resolve_variants()
 {
     if (!compiled_shader && shader.assigned())
     {
         std::shared_ptr<gl_shader_asset> asset = shader.get();
         compiled_shader = asset->get_variant();
-    }
-}
-
-uint32_t polymer_procedural_material::id()
-{
-    if (!shader.assigned()) return 0;
-    resolve_variants();
-    return compiled_shader->shader.handle();
-}
-
-void polymer_procedural_material::update_uniforms(material_component * comp)
-{
-    if (update_uniform_func)
-    {
-        resolve_variants();
-        update_uniform_func();
     }
 }
 
@@ -133,13 +96,6 @@ gl_shader & polymer_wireframe_material::bind(const next::draw_item & item, const
     return program;
 }
 
-void polymer_wireframe_material::use()
-{
-    resolve_variants();
-    compiled_shader->shader.bind();
-    compiled_shader->shader.uniform("u_color", float4(color.xyz(), opacity));
-}
-
 void polymer_wireframe_material::resolve_variants()
 {
     if (!compiled_shader)
@@ -147,12 +103,6 @@ void polymer_wireframe_material::resolve_variants()
         std::shared_ptr<gl_shader_asset> asset = shader.get();
         compiled_shader = asset->get_variant();
     }
-}
-
-uint32_t polymer_wireframe_material::id()
-{
-    resolve_variants();
-    return compiled_shader->shader.handle();
 }
 
 /////////////////////////////////////////
@@ -210,51 +160,6 @@ void polymer_blinn_phong_standard::resolve_variants()
         // We updated the set of defines and need to recompile
         compiled_shader = shader.get()->get_variant(processed_defines);
     }
-}
-
-uint32_t polymer_blinn_phong_standard::id()
-{
-    resolve_variants();
-    return compiled_shader->shader.handle();
-}
-
-void polymer_blinn_phong_standard::use()
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    program.bind();
-}
-
-void polymer_blinn_phong_standard::update_uniforms(material_component * comp)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    program.bind();
-
-    program.uniform("u_diffuseColor", diffuseColor);
-    program.uniform("u_specularColor", specularColor);
-    program.uniform("u_specularShininess", specularShininess);
-    program.uniform("u_specularStrength", specularStrength);
-    program.uniform("u_opacity", opacity);
-
-    program.uniform("u_texCoordScale", float2(texcoordScale));
-    bindpoint = 0;
-
-    if (compiled_shader->enabled("HAS_DIFFUSE_MAP")) program.texture("s_diffuse", bindpoint++, diffuse.get(), GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_NORMAL_MAP")) program.texture("s_normal", bindpoint++, normal.get(), GL_TEXTURE_2D);
-
-    program.unbind();
-}
-
-void polymer_blinn_phong_standard::update_uniforms_shadow(GLuint handle)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    if (!compiled_shader->enabled("ENABLE_SHADOWS")) throw std::runtime_error("should not be called unless ENABLE_SHADOWS is defined.");
-
-    program.bind();
-    program.texture("s_csmArray", bindpoint++, handle, GL_TEXTURE_2D_ARRAY);
-    program.unbind();
 }
 
 //////////////////////////////////////////////////////
@@ -319,66 +224,6 @@ void polymer_pbr_standard::resolve_variants()
     }
 }
 
-uint32_t polymer_pbr_standard::id()
-{
-    resolve_variants();
-    return compiled_shader->shader.handle();
-}
-
-void polymer_pbr_standard::update_uniforms(material_component * comp)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    program.bind();
-
-    program.uniform("u_opacity", opacity);
-
-    apply_uniform_table(program, uniform_table);
-    apply_uniform_table(program, comp->override_table.table);
-
-    bindpoint = 0;
-
-    if (compiled_shader->enabled("HAS_ALBEDO_MAP"))    program.texture("s_albedo",    bindpoint++, albedo.get(),    GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_NORMAL_MAP"))    program.texture("s_normal",    bindpoint++, normal.get(),    GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_ROUGHNESS_MAP")) program.texture("s_roughness", bindpoint++, roughness.get(), GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_METALNESS_MAP")) program.texture("s_metallic",  bindpoint++, metallic.get(),  GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_EMISSIVE_MAP"))  program.texture("s_emissive",  bindpoint++, emissive.get(),  GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_HEIGHT_MAP"))    program.texture("s_height",    bindpoint++, height.get(),    GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_OCCLUSION_MAP")) program.texture("s_occlusion", bindpoint++, occlusion.get(), GL_TEXTURE_2D);
-
-    program.unbind();
-}
-
-void polymer_pbr_standard::update_uniforms_ibl(GLuint irradiance, GLuint radiance, GLuint dfg_lut)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    if (!compiled_shader->enabled("USE_IMAGE_BASED_LIGHTING")) throw std::runtime_error("should not be called unless USE_IMAGE_BASED_LIGHTING is defined.");
-
-    program.bind();
-    program.texture("sc_irradiance", bindpoint++, irradiance, GL_TEXTURE_CUBE_MAP);
-    program.texture("sc_radiance", bindpoint++, radiance, GL_TEXTURE_CUBE_MAP);
-    program.texture("s_dfg_lut", bindpoint++, dfg_lut, GL_TEXTURE_2D);
-    program.unbind();
-}
-
-void polymer_pbr_standard::update_uniforms_shadow(GLuint handle)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    if (!compiled_shader->enabled("ENABLE_SHADOWS")) throw std::runtime_error("should not be called unless ENABLE_SHADOWS is defined.");
-
-    program.bind();
-    program.texture("s_csmArray", bindpoint++, handle, GL_TEXTURE_2D_ARRAY);
-    program.unbind();
-}
-
-void polymer_pbr_standard::use()
-{
-    resolve_variants();
-    compiled_shader->shader.bind();
-}
-
 ////////////////////////////////////////
 //   PBR Bubble (Thin-Wall) Material  //
 ////////////////////////////////////////
@@ -433,63 +278,6 @@ void polymer_pbr_bubble::resolve_variants()
     {
         compiled_shader = shader.get()->get_variant(processed_defines);
     }
-}
-
-uint32_t polymer_pbr_bubble::id()
-{
-    resolve_variants();
-    return compiled_shader->shader.handle();
-}
-
-void polymer_pbr_bubble::update_uniforms(material_component * comp)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    program.bind();
-
-    program.uniform("u_opacity", opacity);
-
-    apply_uniform_table(program, uniform_table);
-    apply_uniform_table(program, comp->override_table.table);
-
-    bindpoint = 0;
-
-    if (compiled_shader->enabled("HAS_NORMAL_MAP"))    program.texture("s_normal",    bindpoint++, normal.get(),    GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_THICKNESS_MAP")) program.texture("s_thickness", bindpoint++, thickness.get(), GL_TEXTURE_2D);
-
-    program.unbind();
-}
-
-void polymer_pbr_bubble::update_uniforms_ibl(GLuint irradiance, GLuint radiance, GLuint dfg_lut)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    if (!compiled_shader->enabled("USE_IMAGE_BASED_LIGHTING")) throw std::runtime_error("should not be called unless USE_IMAGE_BASED_LIGHTING is defined.");
-
-    program.bind();
-    program.texture("sc_irradiance", bindpoint++, irradiance, GL_TEXTURE_CUBE_MAP);
-    program.texture("sc_radiance", bindpoint++, radiance, GL_TEXTURE_CUBE_MAP);
-    program.texture("s_dfg_lut", bindpoint++, dfg_lut, GL_TEXTURE_2D);
-    program.unbind();
-}
-
-void polymer_pbr_bubble::update_uniforms_refraction(GLuint scene_color, GLuint scene_depth, float2 resolution)
-{
-    resolve_variants();
-    gl_shader & program = compiled_shader->shader;
-    if (!compiled_shader->enabled("USE_SCREEN_SPACE_REFRACTION")) throw std::runtime_error("should not be called unless USE_SCREEN_SPACE_REFRACTION is defined.");
-
-    program.bind();
-    program.texture("s_sceneColor", bindpoint++, scene_color, GL_TEXTURE_2D);
-    program.texture("s_sceneDepth", bindpoint++, scene_depth, GL_TEXTURE_2D);
-    program.uniform("u_screenResolution", resolution);
-    program.unbind();
-}
-
-void polymer_pbr_bubble::use()
-{
-    resolve_variants();
-    compiled_shader->shader.bind();
 }
 
 //////////////////////////////

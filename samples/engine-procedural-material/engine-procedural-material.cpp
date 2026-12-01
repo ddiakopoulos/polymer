@@ -54,7 +54,7 @@ sample_engine_procedural_material::sample_engine_procedural_material() : polymer
 
     load_required_renderer_assets("../../assets/", *shader_monitor);
 
-    the_scene.reset({width, height}, true);
+    the_scene.reset(true);
 
     auto gpu_mesh = create_handle_for_asset("debug-icosahedron", make_mesh_from_geometry(make_icosasphere(4)));
     auto cpu_mesh = create_handle_for_asset("debug-icosahedron", make_icosasphere(4));

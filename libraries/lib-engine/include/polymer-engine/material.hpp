@@ -23,8 +23,6 @@
 
 namespace polymer
 {
-    struct material_component;
-
     using json = nlohmann::json;
 
     typedef std::shared_ptr<polymer::shader_variant> cached_variant;
@@ -42,10 +40,7 @@ namespace polymer
         polymer::property<std::string> blend_mode;
         mutable cached_variant compiled_shader{ nullptr };  // cached on first access (because needs to happen on GL thread)
         shader_handle shader;                               // typically set during object inflation / deserialization
-        virtual void update_uniforms(material_component * comp = nullptr) {} // generic interface for overriding specific uniform sets
-        virtual void use() {}                               // generic interface for binding the program
         virtual void resolve_variants() = 0;                // all overridden functions need to call this to cache the shader
-        virtual uint32_t id() = 0;                          // returns the gl handle, used for sorting materials by type to minimize state changes in the renderer
     };
 
     //////////////////////////////////
@@ -56,9 +51,7 @@ namespace polymer
     {
         polymer_default_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
     };
     POLYMER_SETUP_TYPEID(polymer_default_material);
 
@@ -74,10 +67,7 @@ namespace polymer
     {
         polymer_procedural_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
-        virtual void update_uniforms(material_component * comp = nullptr) override final;
         std::function<void()> update_uniform_func;
     };
     POLYMER_SETUP_TYPEID(polymer_procedural_material);
@@ -95,9 +85,7 @@ namespace polymer
         float4 color{ 1, 1, 1, 1}; // opacity is actually taken from base_material
         polymer_wireframe_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
     };
     POLYMER_SETUP_TYPEID(polymer_wireframe_material);
 
@@ -111,18 +99,11 @@ namespace polymer
 
     class polymer_blinn_phong_standard final : public base_material
     {
-        int bindpoint = 0;
-
     public:
 
         polymer_blinn_phong_standard();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
-        virtual void update_uniforms(material_component * comp = nullptr) override final;
-
-        void update_uniforms_shadow(GLuint handle);
 
         float2 texcoordScale{ 1.f, 1.f };
 
@@ -177,20 +158,12 @@ namespace polymer
 
     class polymer_pbr_standard final : public base_material
     {
-        int bindpoint = 0;
-
     public:
 
         polymer_pbr_standard();
 
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void update_uniforms(material_component * comp = nullptr) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
-
-        void update_uniforms_shadow(GLuint handle);
-        void update_uniforms_ibl(GLuint irradiance, GLuint radiance, GLuint dfg_lut);
 
         std::unordered_map<std::string, uniform_variant_t> uniform_table
         {
@@ -269,20 +242,12 @@ namespace polymer
 
     class polymer_pbr_bubble final : public base_material
     {
-        int bindpoint = 0;
-
     public:
 
         polymer_pbr_bubble();
 
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
-        virtual void update_uniforms(material_component * comp = nullptr) override final;
-        virtual void use() override final;
         virtual void resolve_variants() override final;
-        virtual uint32_t id() override final;
-
-        void update_uniforms_ibl(GLuint irradiance, GLuint radiance, GLuint dfg_lut);
-        void update_uniforms_refraction(GLuint scene_color, GLuint scene_depth, float2 resolution);
 
         std::unordered_map<std::string, uniform_variant_t> uniform_table
         {

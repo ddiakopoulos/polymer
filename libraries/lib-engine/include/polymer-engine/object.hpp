@@ -472,23 +472,6 @@ namespace polymer
     };
     POLYMER_SETUP_TYPEID(identifier_component);
 
-    //////////////////////////
-    //   render_component   //
-    //////////////////////////
-
-    /// @todo - render_component submission groups
-    // not serialized 
-    struct render_component : public base_component
-    {
-        polymer::material_component * material{ nullptr };
-        polymer::mesh_component * mesh{ nullptr };
-        float4x4 world_matrix;
-        uint32_t render_sort_order {0};
-        render_component() {};
-        virtual ~render_component() {};
-    };
-    POLYMER_SETUP_TYPEID(render_component);
-
     /////////////////////
     //   base_object   //
     /////////////////////

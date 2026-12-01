@@ -67,11 +67,6 @@ namespace polymer
         gl_check_error(__FILE__, __LINE__);
 
         // A missing shader file throws to the caller: an app without its renderer shaders must not start
-        monitor.watch("no-op",
-            base_path + "/shaders/renderer/no_op_vert.glsl",
-            base_path + "/shaders/renderer/no_op_frag.glsl",
-            base_path + "/shaders/renderer");
-
         // [utility] used for rendering debug meshes 
         monitor.watch("debug-renderer",
             base_path + "/shaders/renderer/renderer_vert.glsl",
@@ -114,19 +109,6 @@ namespace polymer
             base_path + "/shaders/cubemap_frag.glsl",
             base_path + "/shaders/renderer");
 
-        // [renderer-pbr] depth prepass
-        monitor.watch("depth-prepass",
-            base_path + "/shaders/renderer/renderer_vert.glsl",
-            base_path + "/shaders/renderer/no_op_frag.glsl",
-            base_path + "/shaders/renderer");
-
-        // [renderer-pbr] cascaded shadow maps
-        monitor.watch("cascaded-shadows",
-            base_path + "/shaders/renderer/shadowcascade_vert.glsl",
-            base_path + "/shaders/renderer/shadowcascade_frag.glsl",
-            base_path + "/shaders/renderer/shadowcascade_geom.glsl",
-            base_path + "/shaders/renderer");
-
         // [renderer-pbr] blinn-phong forward model
         monitor.watch("phong-forward-lighting",
             base_path + "/shaders/renderer/renderer_vert.glsl",
@@ -144,17 +126,6 @@ namespace polymer
             base_path + "/shaders/renderer/renderer_vert.glsl",
             base_path + "/shaders/renderer/bubble_material_frag.glsl",
             base_path + "/shaders/renderer");
-
-        // [renderer-pbr] post-process tonemapping
-        monitor.watch("post-tonemap",
-            base_path + "/shaders/renderer/post_tonemap_vert.glsl",
-            base_path + "/shaders/renderer/post_tonemap_frag.glsl",
-            base_path + "/shaders");   // includes lib/tonemap.glsl
-
-        // [renderer-pbr] particle rendering
-        monitor.watch("particle-system",
-            base_path + "/shaders/renderer/particle_system_vert.glsl",
-            base_path + "/shaders/renderer/particle_system_frag.glsl");
 
         t.stop();
 

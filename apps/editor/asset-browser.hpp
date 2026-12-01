@@ -4,7 +4,6 @@
 #define asset_browser_hpp
 
 #include "polymer-engine/material.hpp"
-#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "gizmo-controller.hpp"
 #include "polymer-engine/scene.hpp"

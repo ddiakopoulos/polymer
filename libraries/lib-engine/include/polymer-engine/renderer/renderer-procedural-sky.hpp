@@ -10,13 +10,10 @@
 #include "polymer-gfx-gl/gl-procedural-mesh.hpp"
 #include "polymer-gfx-gl/gl-loaders.hpp"
 
-#include "polymer-engine/shader.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 
 #include "nlohmann/json.hpp"
 using json = nlohmann::json;
-
-#include <functional>
 
 #if defined(POLYMER_PLATFORM_WINDOWS)
 #pragma warning(push)
@@ -180,7 +177,6 @@ namespace polymer
     protected:
 
         gl_mesh skyMesh;
-        virtual void render_internal(const float4x4 & viewProjection, const float3 & sunDir, const float4x4 & modelToWorld) {};
 
     public:
     
@@ -188,8 +184,6 @@ namespace polymer
         float normalizedSunY = 1.15f;
         float albedo = 0.1f;
         float turbidity = 4.f;
-
-        std::function<void()> onParametersChanged;
 
         gl_procedural_sky()
         {
@@ -205,26 +199,6 @@ namespace polymer
             this->albedo = other.albedo;
             this->turbidity = other.turbidity;
             return *this;
-        }
-
-        void render(const float4x4 & viewProj, const float3 & eyepoint, const float farClip)
-        {
-            GLboolean blendEnabled;
-            glGetBooleanv(GL_BLEND, &blendEnabled);
-        
-            GLboolean cullFaceEnabled;
-            glGetBooleanv(GL_CULL_FACE, &cullFaceEnabled);
-        
-            glDisable(GL_BLEND);
-            glDisable(GL_CULL_FACE);
-        
-            // Largest non-clipped sphere
-            float4x4 world = (make_translation_matrix(eyepoint) * make_scaling_matrix(farClip * .99));
-        
-            render_internal(viewProj, get_sun_direction(), world);
-        
-            if (blendEnabled) glEnable(GL_BLEND);
-            if (cullFaceEnabled) glEnable(GL_CULL_FACE);
         }
 
         gl_mesh & mesh() { return skyMesh; }
@@ -253,31 +227,7 @@ namespace polymer
 
     class gl_hosek_sky : public gl_procedural_sky
     {
-        shader_handle sky { "sky-hosek" };
-
         ::detail::HosekSkyRadianceData data;
-    
-        virtual void render_internal(const float4x4 & viewProjection, const float3 & sunDir, const float4x4 & modelToWorld) override
-        {
-            gl_shader & shader = sky.get()->get();
-
-            shader.bind();
-            shader.uniform("ViewProjection", viewProjection);
-            shader.uniform("World", modelToWorld);
-            shader.uniform("A", data.A);
-            shader.uniform("B", data.B);
-            shader.uniform("C", data.C);
-            shader.uniform("D", data.D);
-            shader.uniform("E", data.E);
-            shader.uniform("F", data.F);
-            shader.uniform("G", data.G);
-            shader.uniform("H", data.H);
-            shader.uniform("I", data.I);
-            shader.uniform("Z", data.Z);
-            shader.uniform("SunDirection", sunDir);
-            skyMesh.draw_elements();
-            shader.unbind();
-        }
     
     public:
     
@@ -290,7 +240,6 @@ namespace polymer
         virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
         {
             data = ::detail::HosekSkyRadianceData::compute(get_sun_direction(), turbidity, albedo, normalizedSunY);
-            if (onParametersChanged) onParametersChanged();
         }
     };
 
@@ -335,28 +284,10 @@ namespace polymer
         });
     };
 
+    // DEAD CODE (cleanup required): nothing constructs gl_preetham_sky, and since PC4 S11 it has no render path (PC9, gaps.md G20).
     class gl_preetham_sky : public gl_procedural_sky
     {
-        shader_handle sky { "sky-preetham" };
         ::detail::PreethamSkyRadianceData data;
-    
-        virtual void render_internal(const float4x4 & viewProjection, const float3 & sunDir, const float4x4 & modelToWorld) override
-        {
-            gl_shader & shader = sky.get()->get();
-
-            shader.bind();
-            shader.uniform("ViewProjection", viewProjection);
-            shader.uniform("World", modelToWorld);
-            shader.uniform("A", data.A);
-            shader.uniform("B", data.B);
-            shader.uniform("C", data.C);
-            shader.uniform("D", data.D);
-            shader.uniform("E", data.E);
-            shader.uniform("Z", data.Z);
-            shader.uniform("SunDirection", sunDir);
-            skyMesh.draw_elements();
-            shader.unbind();
-        }
     
     public:
     
@@ -367,7 +298,6 @@ namespace polymer
         virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
         {
             data = ::detail::PreethamSkyRadianceData::compute(get_sun_direction(), turbidity, albedo, normalizedSunY);
-            if (onParametersChanged) onParametersChanged();
         }
     
     };

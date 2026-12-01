@@ -5,6 +5,7 @@
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
 #include "polymer-engine/asset/asset-resolver.hpp"
+#include "polymer-engine/object.hpp"   // the linalg json serializers of 2dpt-utils.hpp and env_composer.hpp
 #include "polymer-engine/renderer/renderer-util.hpp"
 
 #include <cctype>

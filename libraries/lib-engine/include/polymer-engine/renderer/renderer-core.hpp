@@ -20,7 +20,7 @@
 #include <vector>
 
 // The renderer core (RENDERER_REVIEW.md §5.2-5.5), in parity mode: it reads the old UBO layout and shaders of
-// pbr_renderer (renderer-pbr.hpp) and reproduces its frame. Asset-free, like render-frame.hpp: it never includes
+// the old pbr_renderer (deleted at PC4 S11) and reproduces its frame. Asset-free, like render-frame.hpp: it never includes
 // object.hpp, ecs/, asset/, material.hpp, shader*.hpp or logging.
 // - One renderer per GL context: its framebuffers and VAOs belong to the context it first rendered in.
 // - GL state: render() snapshots the caller's state on entry and restores it on exit (gl_state_snapshot, §5.4), then
@@ -35,7 +35,7 @@
 //   frame. Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
 //   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
-// - polymer::next holds the core's final names until the old renderer is deleted (S15).
+// - polymer::next holds the core's final names until the rename (S15).
 
 namespace polymer
 {
