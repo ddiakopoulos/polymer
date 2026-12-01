@@ -13,6 +13,7 @@
 #include "polymer-engine/serialization.hpp"
 #include "polymer-engine/ecs/typeid.hpp"
 #include "polymer-engine/renderer/uniform-override.hpp"
+#include "polymer-engine/renderer/base-material.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -31,13 +32,12 @@ namespace polymer
     //   base_material   //
     ///////////////////////
     
-    struct base_material
+    struct base_material : public next::base_material
     {
         polymer::property<float> opacity{ 1.f };
         polymer::property<bool> double_sided{ true };
         polymer::property<bool> depth_write{ true };
         polymer::property<bool> depth_read{ true };
-        polymer::property<bool> cast_shadows{ true };
         polymer::property<std::string> blend_mode;
         mutable cached_variant compiled_shader{ nullptr };  // cached on first access (because needs to happen on GL thread)
         shader_handle shader;                               // typically set during object inflation / deserialization
@@ -54,6 +54,7 @@ namespace polymer
     struct polymer_default_material final : public base_material
     {
         polymer_default_material();
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
         virtual uint32_t id() override final;
@@ -71,6 +72,7 @@ namespace polymer
     struct polymer_procedural_material final : public base_material
     {
         polymer_procedural_material();
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
         virtual uint32_t id() override final;
@@ -91,6 +93,7 @@ namespace polymer
     {
         float4 color{ 1, 1, 1, 1}; // opacity is actually taken from base_material
         polymer_wireframe_material();
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
         virtual uint32_t id() override final;
@@ -112,6 +115,7 @@ namespace polymer
     public:
 
         polymer_blinn_phong_standard();
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
         virtual uint32_t id() override final;
@@ -137,7 +141,7 @@ namespace polymer
         f("double_sided", o.double_sided.raw());
         f("depth_write", o.depth_write.raw());
         f("depth_read", o.depth_read.raw());
-        f("cast_shadows", o.cast_shadows.raw());
+        f("cast_shadows", o.cast_shadows);
         f("blend_factor", o.blend_mode.raw());
 
         f("diffuse_color", o.diffuseColor);
@@ -178,6 +182,7 @@ namespace polymer
 
         polymer_pbr_standard();
 
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void update_uniforms(material_component * comp = nullptr) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
@@ -220,7 +225,7 @@ namespace polymer
         f("double_sided", o.double_sided.raw());
         f("depth_write", o.depth_write.raw());
         f("depth_read", o.depth_read.raw());
-        f("cast_shadows", o.cast_shadows.raw());
+        f("cast_shadows", o.cast_shadows);
         f("blend_factor", o.blend_mode.raw());
 
         for (auto & uniform : o.uniform_table)
@@ -269,6 +274,7 @@ namespace polymer
 
         polymer_pbr_bubble();
 
+        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void update_uniforms(material_component * comp = nullptr) override final;
         virtual void use() override final;
         virtual void resolve_variants() override final;
@@ -306,7 +312,7 @@ namespace polymer
         f("double_sided", o.double_sided.raw());
         f("depth_write", o.depth_write.raw());
         f("depth_read", o.depth_read.raw());
-        f("cast_shadows", o.cast_shadows.raw());
+        f("cast_shadows", o.cast_shadows);
         f("blend_factor", o.blend_mode.raw());
 
         for (auto & uniform : o.uniform_table)

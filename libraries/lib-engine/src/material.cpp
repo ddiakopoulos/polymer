@@ -3,8 +3,20 @@
 #include "polymer-engine/shader.hpp"
 #include "polymer-engine/shader-library.hpp"
 #include "polymer-engine/scene.hpp"
+#include "polymer-engine/renderer/render-frame.hpp"
 
 using namespace polymer;
+
+// The renderer core's frame units, set by name until the shaders declare their bindings. Inactive names are ignored.
+inline void bind_frame_sampler_names(gl_shader & program)
+{
+    program.uniform("s_csmArray", 16);
+    program.uniform("sc_irradiance", 18);
+    program.uniform("sc_radiance", 19);
+    program.uniform("s_dfg_lut", 20);
+    program.uniform("s_sceneColor", 21);
+    program.uniform("s_sceneDepth", 22);
+}
 
 //////////////////////////
 //   Default Material   //
@@ -13,6 +25,12 @@ using namespace polymer;
 polymer_default_material::polymer_default_material()
 {
     shader = shader_handle("default-shader");
+}
+
+gl_shader & polymer_default_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    resolve_variants();
+    return compiled_shader->shader;
 }
 
 void polymer_default_material::use()
@@ -41,6 +59,17 @@ uint32_t polymer_default_material::id()
 /////////////////////////////
 
 polymer_procedural_material::polymer_procedural_material() {}
+
+// resolve_variants() runs before update_uniform_func: callbacks dereference compiled_shader (engine-procedural-material).
+gl_shader & polymer_procedural_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    if (!shader.assigned()) throw std::runtime_error("polymer_procedural_material::bind: no shader assigned (shader handle '" + shader.name + "')");
+    resolve_variants();
+    if (update_uniform_func) update_uniform_func();
+    gl_shader & program = compiled_shader->shader;
+    program.uniform("u_opacity", opacity);
+    return program;
+}
 
 void polymer_procedural_material::use()
 {
@@ -83,6 +112,15 @@ polymer_wireframe_material::polymer_wireframe_material()
 {
     shader = shader_handle("renderer-wireframe");
     cast_shadows = false;
+    raster.blend = polymer::blend_mode::alpha;
+}
+
+gl_shader & polymer_wireframe_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    resolve_variants();
+    gl_shader & program = compiled_shader->shader;
+    program.uniform("u_color", float4(color.xyz(), opacity));
+    return program;
 }
 
 void polymer_wireframe_material::use()
@@ -114,6 +152,27 @@ uint32_t polymer_wireframe_material::id()
 polymer_blinn_phong_standard::polymer_blinn_phong_standard()
 {
     shader = shader_handle("phong-forward-lighting");
+}
+
+// No uniform overrides: the old update_uniforms never applied them either.
+gl_shader & polymer_blinn_phong_standard::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    resolve_variants();
+    gl_shader & program = compiled_shader->shader;
+
+    program.uniform("u_diffuseColor", diffuseColor);
+    program.uniform("u_specularColor", specularColor);
+    program.uniform("u_specularShininess", specularShininess);
+    program.uniform("u_specularStrength", specularStrength);
+    program.uniform("u_opacity", opacity);
+    program.uniform("u_texCoordScale", float2(texcoordScale));
+
+    int unit = 0;
+    if (compiled_shader->enabled("HAS_DIFFUSE_MAP")) program.texture("s_diffuse", unit++, diffuse.get(), GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_NORMAL_MAP")) program.texture("s_normal", unit++, normal.get(), GL_TEXTURE_2D);
+
+    bind_frame_sampler_names(program);
+    return program;
 }
 
 void polymer_blinn_phong_standard::resolve_variants()
@@ -195,6 +254,29 @@ void polymer_blinn_phong_standard::update_uniforms_shadow(GLuint handle)
 polymer_pbr_standard::polymer_pbr_standard()
 {
     shader = shader_handle("pbr-forward-lighting");
+}
+
+gl_shader & polymer_pbr_standard::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    resolve_variants();
+    gl_shader & program = compiled_shader->shader;
+
+    program.uniform("u_opacity", opacity);
+
+    apply_uniform_table(program, uniform_table);
+    if (item.overrides) apply_uniform_table(program, item.overrides->get().table);
+
+    int unit = 0;
+    if (compiled_shader->enabled("HAS_ALBEDO_MAP"))    program.texture("s_albedo",    unit++, albedo.get(),    GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_NORMAL_MAP"))    program.texture("s_normal",    unit++, normal.get(),    GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_ROUGHNESS_MAP")) program.texture("s_roughness", unit++, roughness.get(), GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_METALNESS_MAP")) program.texture("s_metallic",  unit++, metallic.get(),  GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_EMISSIVE_MAP"))  program.texture("s_emissive",  unit++, emissive.get(),  GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_HEIGHT_MAP"))    program.texture("s_height",    unit++, height.get(),    GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_OCCLUSION_MAP")) program.texture("s_occlusion", unit++, occlusion.get(), GL_TEXTURE_2D);
+
+    bind_frame_sampler_names(program);
+    return program;
 }
 
 void polymer_pbr_standard::resolve_variants()
@@ -296,6 +378,29 @@ polymer_pbr_bubble::polymer_pbr_bubble()
     shader = shader_handle("bubble-forward-lighting");
     depth_write = false;
     cast_shadows = false;
+    raster.blend = polymer::blend_mode::alpha;
+    raster.depth_write = false;
+    queue = next::render_queue::translucent;
+    reads_scene_color = true;
+}
+
+gl_shader & polymer_pbr_bubble::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    resolve_variants();
+    gl_shader & program = compiled_shader->shader;
+
+    program.uniform("u_opacity", opacity);
+
+    apply_uniform_table(program, uniform_table);
+    if (item.overrides) apply_uniform_table(program, item.overrides->get().table);
+
+    int unit = 0;
+    if (compiled_shader->enabled("HAS_NORMAL_MAP"))    program.texture("s_normal",    unit++, normal.get(),    GL_TEXTURE_2D);
+    if (compiled_shader->enabled("HAS_THICKNESS_MAP")) program.texture("s_thickness", unit++, thickness.get(), GL_TEXTURE_2D);
+
+    bind_frame_sampler_names(program);
+    program.uniform("u_screenResolution", float2(ctx.render_size));
+    return program;
 }
 
 void polymer_pbr_bubble::resolve_variants()
