@@ -447,7 +447,7 @@ sample_waterfall_fft::sample_waterfall_fft() : polymer_app(1920, 1200, "waterfal
 
     // Post-processing (bloom + tonemapping)
     bloom_pass = std::make_shared<gl_unreal_bloom>(asset_base);
-    bloom_pass->config.tonemap_mode = 3; // ACES 2.0
+    bloom_pass->config.tonemap_mode = 3; // ACES (Hill fit)
     composer.add_pass(bloom_pass);
 
     setup_fft();
@@ -1400,7 +1400,7 @@ void sample_waterfall_fft::on_draw()
         ImGui::SliderFloat("Exposure", &bloom_pass->config.exposure, 0.1f, 5.0f);
         ImGui::SliderFloat("Gamma", &bloom_pass->config.gamma, 1.0f, 3.0f);
 
-        const char * tonemap_names[] = {"None", "Filmic", "Hejl", "ACES 2.0", "ACES 1.0"};
+        const char * tonemap_names[] = {"None", "Filmic", "Hejl", "ACES (Hill)", "ACES (Narkowicz)"};
         ImGui::Combo("Tonemapping", &bloom_pass->config.tonemap_mode, tonemap_names, IM_ARRAYSIZE(tonemap_names));
 
         ImGui::Separator();

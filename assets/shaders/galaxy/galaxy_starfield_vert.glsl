@@ -1,4 +1,5 @@
 #version 450
+// Ported from https://github.com/dgreenheck/webgpu-galaxy, MIT License, Copyright (c) 2025 dgreenheck. See COPYING.
 
 layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_color;

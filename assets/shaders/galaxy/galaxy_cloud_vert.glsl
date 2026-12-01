@@ -1,4 +1,5 @@
 #version 450
+// Ported from https://github.com/dgreenheck/webgpu-galaxy, MIT License, Copyright (c) 2025 dgreenheck. See COPYING.
 
 layout(std430, binding = 4) buffer CloudPositions { vec4 cloud_positions[]; };
 layout(std430, binding = 6) buffer CloudColors { vec4 cloud_colors[]; };

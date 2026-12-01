@@ -1,4 +1,5 @@
 #version 450
+// Adapted from three.js LuminosityHighPassShader. MIT License, Copyright © 2010-2026 three.js authors. See COPYING.
 
 uniform sampler2D s_hdr_color;
 uniform float u_threshold;

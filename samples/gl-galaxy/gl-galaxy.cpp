@@ -1,3 +1,5 @@
+// Ported from https://github.com/dgreenheck/webgpu-galaxy, MIT License, Copyright (c) 2025 dgreenheck. See COPYING.
+
 #include "polymer-core/lib-polymer.hpp"
 
 #include "polymer-gfx-gl/gl-loaders.hpp"
@@ -159,7 +161,7 @@ sample_gl_galaxy::sample_gl_galaxy() : polymer_app(1920, 1080, "galaxy-sim", 4)
     bloom_pass = std::make_shared<gl_unreal_bloom>(asset_base);
     bloom_pass->config.threshold = 0.1f;
     bloom_pass->config.strength = 1.5f;
-    bloom_pass->config.tonemap_mode = 3; // ACES 2.0
+    bloom_pass->config.tonemap_mode = 3; // ACES (Hill fit)
     composer.add_pass(bloom_pass);
 
     cloud_texture = load_image(asset_base + "/textures/cloud.png", true);
@@ -560,7 +562,7 @@ void sample_gl_galaxy::on_draw()
         ImGui::SliderFloat("Radius", &bloom_pass->config.radius, 0.0f, 1.0f);
         ImGui::SliderFloat("Exposure", &bloom_pass->config.exposure, 0.1f, 5.0f);
         ImGui::SliderFloat("Gamma", &bloom_pass->config.gamma, 1.0f, 3.0f);
-        const char * tonemap_modes[] = {"None", "Filmic", "Hejl", "ACES 2.0", "ACES 1.0"};
+        const char * tonemap_modes[] = {"None", "Filmic", "Hejl", "ACES (Hill)", "ACES (Narkowicz)"};
         ImGui::Combo("Tonemap", &bloom_pass->config.tonemap_mode, tonemap_modes, IM_ARRAYSIZE(tonemap_modes));
     }
 

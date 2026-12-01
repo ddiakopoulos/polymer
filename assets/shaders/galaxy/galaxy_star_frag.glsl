@@ -1,4 +1,5 @@
 #version 450
+// Ported from https://github.com/dgreenheck/webgpu-galaxy, MIT License, Copyright (c) 2025 dgreenheck. See COPYING.
 
 in float v_density;
 

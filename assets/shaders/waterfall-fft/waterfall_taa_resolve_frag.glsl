@@ -1,4 +1,6 @@
 #version 450
+// Adapted from Playdead's temporal reprojection (https://github.com/playdeadgames/temporal)
+// MIT License, Copyright (c) 2015 Playdead. See COPYING.
 
 uniform sampler2D s_current;
 uniform sampler2D s_history;
@@ -43,7 +45,7 @@ vec4 sample_color(sampler2D tex, vec2 uv)
     return vec4(rgb_to_ycocg(c.rgb), c.a);
 }
 
-// AABB clipping (Salvi's variance clipping)
+// AABB clip toward the box centre (Playdead)
 vec4 clip_aabb(vec3 aabb_min, vec3 aabb_max, vec4 avg, vec4 history)
 {
     vec3 p_clip = 0.5 * (aabb_max + aabb_min);

@@ -165,8 +165,10 @@ namespace polymer
         log::get()->import_log->info("load_required_renderer_assets completed in {} ms", t.elapsed_ms());
     }
 
-    // Generates a DFG (D*F*G / (4*NdotL*NdotV)) integration LUT for IBL specular
-    // Based on Filament's implementation - stores (scale, bias) for split-sum approximation
+    // Generates a DFG (D*F*G / (4*NdotL*NdotV)) integration LUT for IBL specular; stores (scale, bias) for the split sum.
+    // Modified from Filament's libs/ibl CubemapIBL.cpp DFV (https://github.com/google/filament),
+    // Copyright (C) 2015 The Android Open Source Project, Apache License 2.0. See COPYING.
+    // Hammersley points per Dammertz 2012; GGX importance sampling per Karis 2013.
     inline gl_texture_2d generate_dfg_lut(uint32_t resolution = 128)
     {
         std::vector<float> lut_data(resolution * resolution * 2);

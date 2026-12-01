@@ -1,3 +1,6 @@
+// Adapted from three.js UnrealBloomPass (https://github.com/mrdoob/three.js)
+// MIT License, Copyright © 2010-2026 three.js authors. See COPYING.
+
 #pragma once
 
 #ifndef polymer_gl_unreal_bloom_hpp
@@ -29,7 +32,7 @@ struct gl_unreal_bloom_config
     float radius = 0.5f;
     float exposure = 1.0f;
     float gamma = 2.2f;
-    int32_t tonemap_mode = 3; // 0=none, 1=Filmic, 2=Hejl, 3=ACES 2.0, 4=ACES 1.0
+    int32_t tonemap_mode = 3; // 0=none, 1=Filmic, 2=Hejl, 3=ACES (Hill fit), 4=ACES (Narkowicz fit)
 };
 
 struct gl_unreal_bloom : public gl_post_pass

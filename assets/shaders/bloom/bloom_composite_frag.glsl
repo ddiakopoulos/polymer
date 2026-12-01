@@ -1,4 +1,6 @@
 #version 450
+// Bloom composite adapted from three.js UnrealBloomPass (MIT, Copyright © 2010-2026 three.js authors).
+// ACES fit by Stephen Hill, from BakingLab ACES.hlsl (MIT, Copyright (c) 2016 MJP). See COPYING.
 
 uniform sampler2D s_hdr_color;
 uniform sampler2D s_bloom_0;
@@ -53,7 +55,7 @@ vec3 tonemap_hejl(vec3 color)
            (h * (A * h + vec3(B)) + vec3(D * F)) - Scl * vec3(E / F);
 }
 
-// ACES 2.0 (Stephen Hill approximation)
+// ACES 1.x RRT + sRGB ODT, Stephen Hill's fit (not ACES 2.0)
 const mat3 ACESInputMat = mat3(
     0.59719, 0.35458, 0.04823,
     0.07600, 0.90834, 0.01566,
@@ -75,14 +77,14 @@ vec3 RRTAndODTFit(vec3 v)
 
 vec3 tonemap_aces_2(vec3 color)
 {
-    color *= u_exposure / 0.6;
+    color *= u_exposure / 0.6;   // 1/0.6 brightening from three.js ACESFilmicToneMapping
     color = color * ACESInputMat;
     color = RRTAndODTFit(color);
     color = color * ACESOutputMat;
     return clamp(color, 0.0, 1.0);
 }
 
-// ACES 1.0 (Narkowicz)
+// ACES 1.x RRT + ODT, Krzysztof Narkowicz's fit (2016)
 vec3 tonemap_aces_1(vec3 color)
 {
     float tA = 2.51;

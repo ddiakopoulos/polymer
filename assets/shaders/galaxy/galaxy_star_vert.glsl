@@ -1,4 +1,5 @@
 #version 450
+// Ported from https://github.com/dgreenheck/webgpu-galaxy, MIT License, Copyright (c) 2025 dgreenheck. See COPYING.
 
 layout(std430, binding = 0) buffer StarPositions { vec4 star_positions[]; };
 layout(std430, binding = 3) buffer StarDensity { float star_density[]; };
