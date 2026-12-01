@@ -38,6 +38,7 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
     flycam.set_camera(&cam);
 
     load_required_renderer_assets(asset_base, shaderMonitor);
+    load_intrinsic_meshes(asset_base);
 
     shaderMonitor.watch("wireframe",
        asset_base + "/shaders/wireframe_vert.glsl",

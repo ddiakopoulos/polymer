@@ -72,6 +72,7 @@ sample_engine_performance::sample_engine_performance() : polymer_app(1920, 1080,
     fullscreen_surface.reset(new simple_texture_view());
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
+    load_intrinsic_meshes("../../assets/");
 
     scene.reset({width, height}, true);
 
