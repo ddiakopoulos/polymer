@@ -4,8 +4,11 @@
 #define polymer_editor_gfx_gate_hpp
 
 #include "polymer-gfx-gl/gl-api.hpp"
+#include "polymer-gfx-gl/gl-render-target.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -197,11 +200,243 @@ void main()
     }
 }
 
+inline GLint gfx_gate_attachment_parameter(GLuint framebuffer, GLenum attachment, GLenum name) { GLint value = 0; glGetNamedFramebufferAttachmentParameteriv(framebuffer, attachment, name, &value); return value; }
+inline GLint gfx_gate_renderbuffer_parameter(GLuint renderbuffer, GLenum name) { GLint value = 0; glGetNamedRenderbufferParameteriv(renderbuffer, name, &value); return value; }
+inline bool gfx_gate_complete(GLuint framebuffer) { return glCheckNamedFramebufferStatus(framebuffer, GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE; }
+
+inline bool gfx_gate_attached(GLuint framebuffer, GLenum attachment, GLenum type, GLuint name)
+{
+    return gfx_gate_attachment_parameter(framebuffer, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) == static_cast<GLint>(type) &&
+           gfx_gate_attachment_parameter(framebuffer, attachment, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) == static_cast<GLint>(name);
+}
+
+// A single-sample attachment: an immutable 2D texture with the eye texture's parameters (LINEAR, CLAMP_TO_EDGE, MAX_LEVEL 0)
+inline bool gfx_gate_target_texture(GLuint texture)
+{
+    return gfx_gate_texture_parameter(texture, GL_TEXTURE_TARGET) == GL_TEXTURE_2D && gfx_gate_texture_parameter(texture, GL_TEXTURE_IMMUTABLE_FORMAT) == GL_TRUE &&
+           gfx_gate_texture_parameter(texture, GL_TEXTURE_MIN_FILTER) == GL_LINEAR && gfx_gate_texture_parameter(texture, GL_TEXTURE_MAG_FILTER) == GL_LINEAR &&
+           gfx_gate_texture_parameter(texture, GL_TEXTURE_WRAP_S) == GL_CLAMP_TO_EDGE && gfx_gate_texture_parameter(texture, GL_TEXTURE_WRAP_T) == GL_CLAMP_TO_EDGE &&
+           gfx_gate_texture_parameter(texture, GL_TEXTURE_MAX_LEVEL) == 0;
+}
+
+inline bool gfx_gate_texture_size(GLuint texture, GLint width, GLint height)
+{
+    return gfx_gate_level_parameter(texture, GL_TEXTURE_WIDTH) == width && gfx_gate_level_parameter(texture, GL_TEXTURE_HEIGHT) == height;
+}
+
+// Clears and blits obey the write masks and the scissor test
+inline void gfx_gate_write_everything()
+{
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_SCISSOR_TEST);
+}
+
+inline std::vector<float> gfx_gate_read_color(GLuint texture, GLsizei texels)
+{
+    std::vector<float> values(static_cast<size_t>(texels) * 4, 0.0f);
+    glGetTextureImage(texture, 0, GL_RGBA, GL_FLOAT, static_cast<GLsizei>(values.size() * sizeof(float)), values.data());
+    return values;
+}
+
+inline std::vector<float> gfx_gate_read_depth(GLuint texture, GLsizei texels)
+{
+    std::vector<float> values(static_cast<size_t>(texels), 0.0f);
+    glGetTextureImage(texture, 0, GL_DEPTH_COMPONENT, GL_FLOAT, static_cast<GLsizei>(values.size() * sizeof(float)), values.data());
+    return values;
+}
+
+// gl_render_target: ensure, same-argument reuse, resize, multisample renderbuffers, resolve_to, two colours without depth,
+// an incomplete target, release and moves; render_view's defaults
+inline void gfx_gate_render_targets(gfx_gate_tally & tally)
+{
+    using linalg::aliases::int2;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    const std::vector<GLenum> hdr = {GL_RGBA16F};
+
+    {
+        polymer::gl_render_target target;
+        target.ensure(int2(8, 6), 1, hdr, GL_DEPTH_COMPONENT32F);
+        const GLuint framebuffer = target.framebuffer();
+        const GLuint color = target.color();
+        const GLuint depth = target.depth();
+        gfx_gate_check(tally, framebuffer != 0 && gfx_gate_complete(framebuffer), "render target: 8x6 RGBA16F + D32F is complete");
+        gfx_gate_check(tally, gfx_gate_attached(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE, color) && gfx_gate_attached(framebuffer, GL_DEPTH_ATTACHMENT, GL_TEXTURE, depth), "render target: color() and depth() are the attached textures");
+        gfx_gate_check(tally, gfx_gate_level_parameter(color, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA16F && gfx_gate_level_parameter(depth, GL_TEXTURE_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT32F, "render target: formats RGBA16F and D32F");
+        gfx_gate_check(tally, gfx_gate_texture_size(color, 8, 6) && gfx_gate_texture_size(depth, 8, 6), "render target: both attachments 8x6");
+        gfx_gate_check(tally, gfx_gate_target_texture(color) && gfx_gate_target_texture(depth), "render target: immutable 2D, LINEAR, CLAMP_TO_EDGE, MAX_LEVEL 0 on both attachments");
+
+        // A recycled name would pass a name comparison alone: the cleared markers must survive too
+        gfx_gate_write_everything();
+        const std::vector<float> marker = {0.25f, 0.5f, 0.75f, 1.0f};
+        const float depth_marker = 0.25f;
+        glClearNamedFramebufferfv(framebuffer, GL_COLOR, 0, marker.data());
+        glClearNamedFramebufferfv(framebuffer, GL_DEPTH, 0, &depth_marker);
+        target.ensure(int2(8, 6), 1, hdr, GL_DEPTH_COMPONENT32F);
+        const bool same_names = target.framebuffer() == framebuffer && target.color() == color && target.depth() == depth;
+        const bool same_contents = gfx_gate_all_equal(gfx_gate_read_color(target.color(), 8 * 6), marker) && gfx_gate_all_equal(gfx_gate_read_depth(target.depth(), 8 * 6), {depth_marker});
+        gfx_gate_check(tally, same_names && same_contents, "render target: the same arguments keep all three names and the cleared markers");
+
+        target.ensure(int2(16, 12), 1, hdr, GL_DEPTH_COMPONENT32F);
+        gfx_gate_check(tally, gfx_gate_complete(target.framebuffer()) && gfx_gate_texture_size(target.color(), 16, 12) && gfx_gate_texture_size(target.depth(), 16, 12), "render target: a new size rebuilds at 16x12");
+
+        target.ensure(int2(16, 12), 4, hdr, GL_DEPTH_COMPONENT32F);
+        const GLuint multisample = target.framebuffer();
+        gfx_gate_check(tally, gfx_gate_attached(multisample, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, target.color()) && gfx_gate_attached(multisample, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, target.depth()), "render target: 4 samples attach renderbuffers");
+        const GLint color_samples = gfx_gate_renderbuffer_parameter(target.color(), GL_RENDERBUFFER_SAMPLES);
+        const GLint depth_samples = gfx_gate_renderbuffer_parameter(target.depth(), GL_RENDERBUFFER_SAMPLES);
+        std::printf("[gfx-gate] info: 4 samples requested, GL_RENDERBUFFER_SAMPLES color %d, depth %d\n", color_samples, depth_samples);
+        gfx_gate_check(tally, color_samples >= 4 && depth_samples >= 4, "render target: GL_RENDERBUFFER_SAMPLES >= 4");
+        gfx_gate_check(tally, gfx_gate_renderbuffer_parameter(target.color(), GL_RENDERBUFFER_INTERNAL_FORMAT) == GL_RGBA16F && gfx_gate_renderbuffer_parameter(target.depth(), GL_RENDERBUFFER_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT32F &&
+                              gfx_gate_renderbuffer_parameter(target.color(), GL_RENDERBUFFER_WIDTH) == 16 && gfx_gate_renderbuffer_parameter(target.color(), GL_RENDERBUFFER_HEIGHT) == 12, "render target: 4 samples, RGBA16F + D32F renderbuffers at 16x12");
+        gfx_gate_check(tally, gfx_gate_complete(multisample), "render target: 4 samples is complete");
+    }
+
+    {
+        polymer::gl_render_target multisample;
+        polymer::gl_render_target resolved;
+        multisample.ensure(int2(16, 12), 4, hdr, GL_DEPTH_COMPONENT32F);
+        resolved.ensure(int2(16, 12), 1, hdr, GL_DEPTH_COMPONENT32F);
+        gfx_gate_write_everything();
+        const std::vector<float> color = {0.125f, 0.375f, 0.625f, 0.875f};
+        const std::vector<float> black(4, 0.0f);
+        const float depth = 0.25f;
+        const float far_depth = 1.0f;
+        glClearNamedFramebufferfv(multisample.framebuffer(), GL_COLOR, 0, color.data());
+        glClearNamedFramebufferfv(multisample.framebuffer(), GL_DEPTH, 0, &depth);
+        glClearNamedFramebufferfv(resolved.framebuffer(), GL_COLOR, 0, black.data());
+        glClearNamedFramebufferfv(resolved.framebuffer(), GL_DEPTH, 0, &far_depth);
+        multisample.resolve_to(resolved);
+        gfx_gate_check(tally, gfx_gate_all_equal(gfx_gate_read_color(resolved.color(), 16 * 12), color), "resolve_to: every texel is (0.125, 0.375, 0.625, 0.875)");
+        gfx_gate_check(tally, gfx_gate_all_equal(gfx_gate_read_depth(resolved.depth(), 16 * 12), {depth}), "resolve_to: every depth texel is 0.25");
+    }
+
+    {
+        polymer::gl_render_target target;
+        target.ensure(int2(8, 6), 1, {GL_RGBA16F, GL_RGBA8}, 0);
+        const GLuint framebuffer = target.framebuffer();
+        gfx_gate_check(tally, gfx_gate_attached(framebuffer, GL_COLOR_ATTACHMENT0, GL_TEXTURE, target.color(0)) && gfx_gate_attached(framebuffer, GL_COLOR_ATTACHMENT1, GL_TEXTURE, target.color(1)) &&
+                              gfx_gate_level_parameter(target.color(0), GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA16F && gfx_gate_level_parameter(target.color(1), GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA8, "two colours: RGBA16F and RGBA8 attached at 0 and 1");
+        gfx_gate_check(tally, gfx_gate_attachment_parameter(framebuffer, GL_DEPTH_ATTACHMENT, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) == GL_NONE && target.depth() == 0, "two colours: depth format 0 attaches no depth");
+        GLint draw_buffers[3] = {0, 0, 0};
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+        for (int i = 0; i < 3; ++i) glGetIntegerv(static_cast<GLenum>(GL_DRAW_BUFFER0 + i), &draw_buffers[i]);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        gfx_gate_check(tally, draw_buffers[0] == GL_COLOR_ATTACHMENT0 && draw_buffers[1] == GL_COLOR_ATTACHMENT1 && draw_buffers[2] == GL_NONE, "two colours: GL_DRAW_BUFFER0/1 = COLOR_ATTACHMENT0/1, DRAW_BUFFER2 = NONE");
+        gfx_gate_check(tally, gfx_gate_complete(framebuffer), "two colours: complete");
+    }
+
+    {
+        polymer::gl_render_target target;
+        bool threw = false;
+        try { target.ensure(int2(4, 4), 1, {}, 0); }
+        catch (const std::runtime_error &) { threw = true; }
+        gfx_gate_check(tally, threw && target.framebuffer() == 0 && target.color() == 0 && target.depth() == 0, "render target: no attachments throws and leaves framebuffer() == 0");
+    }
+
+    {
+        polymer::gl_render_target target;
+        target.ensure(int2(4, 4), 1, hdr, GL_DEPTH_COMPONENT32F);
+        const GLuint framebuffer = target.framebuffer();
+        const GLuint color = target.color();
+        const GLuint depth = target.depth();
+        target.release();
+        gfx_gate_check(tally, target.framebuffer() == 0 && target.color() == 0 && target.depth() == 0 && target.size() == int2(0, 0) && target.samples() == 0, "release: the accessors return 0");
+        gfx_gate_check(tally, !glIsFramebuffer(framebuffer) && !glIsTexture(color) && !glIsTexture(depth), "release: the framebuffer and both textures are deleted");
+    }
+
+    {
+        polymer::gl_render_target source;
+        source.ensure(int2(4, 4), 1, hdr, GL_DEPTH_COMPONENT32F);
+        const GLuint framebuffer = source.framebuffer();
+        const GLuint color = source.color();
+        const GLuint depth = source.depth();
+
+        polymer::gl_render_target moved(std::move(source));
+        gfx_gate_check(tally, moved.framebuffer() == framebuffer && moved.color() == color && moved.depth() == depth && source.framebuffer() == 0 && source.color() == 0 && source.depth() == 0, "move construction transfers the names and zeroes the source");
+
+        polymer::gl_render_target assigned;
+        assigned = std::move(moved);
+        gfx_gate_check(tally, assigned.framebuffer() == framebuffer && assigned.color() == color && assigned.depth() == depth && moved.framebuffer() == 0 && moved.color() == 0 && moved.depth() == 0 && glIsFramebuffer(framebuffer), "move assignment transfers the names and zeroes the source");
+
+        assigned = polymer::gl_render_target();
+        gfx_gate_check(tally, assigned.framebuffer() == 0 && !glIsFramebuffer(framebuffer) && !glIsTexture(color) && !glIsTexture(depth), "assigning a default-constructed target deletes the names");
+    }
+
+    const polymer::render_view view = polymer::render_view();
+    gfx_gate_check(tally, view.view == polymer::Identity4x4 && view.projection == polymer::Identity4x4, "render_view: Identity4x4 view and projection by default");
+}
+
+// draw_fullscreen_triangle into an output_target: fullscreen_vert.glsl's text and a constant fragment cover all 16 pixels
+inline void gfx_gate_fullscreen_triangle(gfx_gate_tally & tally)
+{
+    const std::string vertex = R"(#version 450
+
+out vec2 v_texcoord;
+
+void main()
+{
+    vec2 positions[3] = vec2[3]( vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0) );
+    gl_Position = vec4(positions[gl_VertexID], 0.0, 1.0);
+    v_texcoord = positions[gl_VertexID] * 0.5 + 0.5;
+}
+)";
+    const std::string fragment = R"(#version 450
+layout(location = 0) out vec4 f_color;
+void main() { f_color = vec4(0.25, 0.5, 0.75, 1.0); }
+)";
+    try
+    {
+        gl_shader shader(vertex, fragment);
+        polymer::gl_render_target target;
+        target.ensure(linalg::aliases::int2(4, 4), 1, {GL_RGBA8}, 0);
+        const polymer::output_target out{target.framebuffer(), linalg::aliases::int4(0, 0, 4, 4)};
+
+        glBindFramebuffer(GL_FRAMEBUFFER, out.framebuffer);
+        glViewport(out.rect.x, out.rect.y, out.rect.z, out.rect.w);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_SCISSOR_TEST);
+        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        const std::vector<float> black(4, 0.0f);
+        glClearNamedFramebufferfv(out.framebuffer, GL_COLOR, 0, black.data());
+
+        GLuint vao = 0;
+        glCreateVertexArrays(1, &vao);
+        shader.bind();
+        polymer::draw_fullscreen_triangle(vao);
+        GLint vao_binding = -1;
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao_binding);
+        std::vector<uint8_t> pixels(4 * 4 * 4, 0);
+        glReadPixels(0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        shader.unbind();
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteVertexArrays(1, &vao);
+
+        const int expected[4] = {64, 128, 191, 255};
+        bool covered = true;
+        for (size_t i = 0; i < pixels.size(); ++i) if (std::abs(static_cast<int>(pixels[i]) - expected[i % 4]) > 1) covered = false;
+        gfx_gate_check(tally, covered, "fullscreen triangle: all 16 pixels = (64, 128, 191, 255) +-1");
+        gfx_gate_check(tally, vao_binding == 0, "fullscreen triangle: the VAO binding is 0 afterwards");
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("fullscreen triangle: ") + e.what());
+    }
+}
+
 inline bool run_gfx_gate()
 {
     gfx_gate_tally tally;
     gfx_gate_textures(tally);
     gfx_gate_compute_uniforms(tally);
+    gfx_gate_render_targets(tally);
+    gfx_gate_fullscreen_triangle(tally);
     std::printf("[gfx-gate] %u passed, %u failed\n", tally.passed, tally.failed);
     std::fflush(stdout);
     return tally.failed == 0;
