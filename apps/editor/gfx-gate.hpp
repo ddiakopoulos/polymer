@@ -5,6 +5,7 @@
 
 #include "polymer-gfx-gl/gl-api.hpp"
 #include "polymer-gfx-gl/gl-render-target.hpp"
+#include "polymer-gfx-gl/gl-render-state.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -430,6 +431,129 @@ void main() { f_color = vec4(0.25, 0.5, 0.75, 1.0); }
     }
 }
 
+// The raw GL values apply_raster_state must leave behind
+struct gfx_gate_raster_expect
+{
+    bool cull = false;
+    GLint cull_face = GL_BACK;    // read only when cull is on
+    bool blend = false;           // when on, SRC_ALPHA / ONE_MINUS_SRC_ALPHA and FUNC_ADD are read too
+    bool depth_test = false;
+    GLint depth_func = GL_LESS;
+    bool depth_write = false;
+    GLint polygon_mode = GL_FILL;
+    bool offset_fill = false;
+    bool offset_line = false;
+    float factor = 0.0f;
+    float units = 0.0f;
+    float line_width = 1.0f;
+};
+
+inline void gfx_gate_set_capability(GLenum capability, bool enabled)
+{
+    if (enabled) glEnable(capability);
+    else glDisable(capability);
+}
+
+inline GLint gfx_gate_integer(GLenum name) { GLint value = 0; glGetIntegerv(name, &value); return value; }
+inline GLfloat gfx_gate_float(GLenum name) { GLfloat value = 0.0f; glGetFloatv(name, &value); return value; }
+
+// Forces the opposite of every expected value, plus front face CW and the scissor test on, then applies s and reads back
+inline void gfx_gate_raster_case(gfx_gate_tally & tally, const std::string & name, const polymer::raster_state & s, const gfx_gate_raster_expect & e)
+{
+    gfx_gate_set_capability(GL_CULL_FACE, !e.cull);
+    glCullFace(e.cull_face == GL_FRONT ? GL_BACK : GL_FRONT);
+    gfx_gate_set_capability(GL_BLEND, !e.blend);
+    glBlendFuncSeparate(GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
+    glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT);
+    gfx_gate_set_capability(GL_DEPTH_TEST, !e.depth_test);
+    glDepthFunc(GL_GREATER);
+    glDepthMask(e.depth_write ? GL_FALSE : GL_TRUE);
+    glPolygonMode(GL_FRONT_AND_BACK, e.polygon_mode == GL_LINE ? GL_FILL : GL_LINE);
+    gfx_gate_set_capability(GL_POLYGON_OFFSET_FILL, !e.offset_fill);
+    gfx_gate_set_capability(GL_POLYGON_OFFSET_LINE, !e.offset_line);
+    glPolygonOffset(-3.0f, -5.0f);
+    glLineWidth(e.line_width + 1.0f);
+    glFrontFace(GL_CW);
+    glEnable(GL_SCISSOR_TEST);
+
+    polymer::apply_raster_state(s);
+
+    GLboolean depth_write = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_write);
+    GLint polygon_mode[2] = {0, 0};
+    glGetIntegerv(GL_POLYGON_MODE, polygon_mode);
+
+    gfx_gate_check(tally, (glIsEnabled(GL_CULL_FACE) == GL_TRUE) == e.cull, name + ": GL_CULL_FACE");
+    if (e.cull) gfx_gate_check(tally, gfx_gate_integer(GL_CULL_FACE_MODE) == e.cull_face, name + ": GL_CULL_FACE_MODE");
+    gfx_gate_check(tally, (glIsEnabled(GL_BLEND) == GL_TRUE) == e.blend, name + ": GL_BLEND");
+    if (e.blend)
+    {
+        gfx_gate_check(tally, gfx_gate_integer(GL_BLEND_SRC_RGB) == GL_SRC_ALPHA && gfx_gate_integer(GL_BLEND_DST_RGB) == GL_ONE_MINUS_SRC_ALPHA &&
+                              gfx_gate_integer(GL_BLEND_SRC_ALPHA) == GL_SRC_ALPHA && gfx_gate_integer(GL_BLEND_DST_ALPHA) == GL_ONE_MINUS_SRC_ALPHA, name + ": blend func SRC_ALPHA, ONE_MINUS_SRC_ALPHA");
+        gfx_gate_check(tally, gfx_gate_integer(GL_BLEND_EQUATION_RGB) == GL_FUNC_ADD && gfx_gate_integer(GL_BLEND_EQUATION_ALPHA) == GL_FUNC_ADD, name + ": blend equations FUNC_ADD");
+    }
+    gfx_gate_check(tally, (glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == e.depth_test, name + ": GL_DEPTH_TEST");
+    gfx_gate_check(tally, gfx_gate_integer(GL_DEPTH_FUNC) == e.depth_func, name + ": GL_DEPTH_FUNC");
+    gfx_gate_check(tally, (depth_write == GL_TRUE) == e.depth_write, name + ": GL_DEPTH_WRITEMASK");
+    gfx_gate_check(tally, polygon_mode[0] == e.polygon_mode, name + ": GL_POLYGON_MODE");
+    gfx_gate_check(tally, (glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_TRUE) == e.offset_fill, name + ": GL_POLYGON_OFFSET_FILL");
+    gfx_gate_check(tally, (glIsEnabled(GL_POLYGON_OFFSET_LINE) == GL_TRUE) == e.offset_line, name + ": GL_POLYGON_OFFSET_LINE");
+    gfx_gate_check(tally, gfx_gate_float(GL_POLYGON_OFFSET_FACTOR) == e.factor && gfx_gate_float(GL_POLYGON_OFFSET_UNITS) == e.units, name + ": polygon offset factor and units");
+    gfx_gate_check(tally, gfx_gate_float(GL_LINE_WIDTH) == e.line_width, name + ": GL_LINE_WIDTH");
+    gfx_gate_check(tally, gfx_gate_integer(GL_FRONT_FACE) == GL_CW, name + ": front face CW unchanged");
+    gfx_gate_check(tally, glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE, name + ": scissor test on unchanged");
+}
+
+// apply_raster_state: the default state, then two states that differ from it (and from each other) in every field
+inline void gfx_gate_raster_state(gfx_gate_tally & tally)
+{
+    {
+        gfx_gate_raster_expect e;
+        e.cull = true;
+        e.cull_face = GL_BACK;
+        e.depth_test = true;
+        e.depth_func = GL_LESS;
+        e.depth_write = true;
+        gfx_gate_raster_case(tally, "raster default", polymer::raster_state(), e);
+    }
+    {
+        polymer::raster_state s;
+        s.cull = polymer::cull_mode::front;
+        s.blend = polymer::blend_mode::alpha;
+        s.depth_func = polymer::depth_compare::lequal;
+        s.depth_test = false;
+        s.depth_write = false;
+        s.wireframe = true;
+        s.line_width = 3.0f;
+        s.polygon_offset = linalg::aliases::float2(1.5f, 2.0f);
+        gfx_gate_raster_expect e;
+        e.cull = true;
+        e.cull_face = GL_FRONT;
+        e.blend = true;
+        e.depth_func = GL_LEQUAL;
+        e.polygon_mode = GL_LINE;
+        e.offset_fill = true;
+        e.offset_line = true;
+        e.factor = 1.5f;
+        e.units = 2.0f;
+        e.line_width = 3.0f;
+        gfx_gate_raster_case(tally, "raster front/alpha/lequal/wireframe", s, e);
+    }
+    {
+        polymer::raster_state s;
+        s.cull = polymer::cull_mode::none;
+        s.depth_func = polymer::depth_compare::always;
+        s.polygon_offset = linalg::aliases::float2(2.5f, 0.0f);
+        gfx_gate_raster_expect e;
+        e.depth_test = true;
+        e.depth_func = GL_ALWAYS;
+        e.depth_write = true;
+        e.offset_fill = true;
+        e.factor = 2.5f;
+        gfx_gate_raster_case(tally, "raster none/always/offset fill", s, e);
+    }
+}
+
 inline bool run_gfx_gate()
 {
     gfx_gate_tally tally;
@@ -437,6 +561,7 @@ inline bool run_gfx_gate()
     gfx_gate_compute_uniforms(tally);
     gfx_gate_render_targets(tally);
     gfx_gate_fullscreen_triangle(tally);
+    gfx_gate_raster_state(tally);
     std::printf("[gfx-gate] %u passed, %u failed\n", tally.passed, tally.failed);
     std::fflush(stdout);
     return tally.failed == 0;
