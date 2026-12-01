@@ -491,8 +491,8 @@ pbr_renderer::pbr_renderer(const renderer_settings settings) : settings(settings
     // Generate multisample render buffers for color and depth, attach to multi-sampled framebuffer target
     glNamedRenderbufferStorageMultisample(multisampleRenderbuffers[0], settings.msaaSamples, GL_RGBA16F, settings.renderSize.x, settings.renderSize.y);
     glNamedFramebufferRenderbuffer(multisampleFramebuffer, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, multisampleRenderbuffers[0]);
-    glNamedRenderbufferStorageMultisample(multisampleRenderbuffers[1], settings.msaaSamples, GL_DEPTH24_STENCIL8, settings.renderSize.x, settings.renderSize.y);
-    glNamedFramebufferRenderbuffer(multisampleFramebuffer, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, multisampleRenderbuffers[1]);
+    glNamedRenderbufferStorageMultisample(multisampleRenderbuffers[1], settings.msaaSamples, GL_DEPTH_COMPONENT32F, settings.renderSize.x, settings.renderSize.y);
+    glNamedFramebufferRenderbuffer(multisampleFramebuffer, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, multisampleRenderbuffers[1]);
 
     multisampleFramebuffer.check_complete();
 
@@ -500,7 +500,7 @@ pbr_renderer::pbr_renderer(const renderer_settings settings) : settings(settings
     for (uint32_t camIdx = 0; camIdx < settings.cameraCount; ++camIdx)
     {
         // Depth: the multisample depth's format, since a depth blit needs matching formats (GL 4.5 §18.3.1)
-        eyeDepthTextures[camIdx].setup(settings.renderSize.x, settings.renderSize.y, GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        eyeDepthTextures[camIdx].setup(settings.renderSize.x, settings.renderSize.y, GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
 
         // Color (16-bit float for HDR precision, eliminates banding on smooth gradients)
         eyeTextures[camIdx].setup(settings.renderSize.x, settings.renderSize.y, GL_RGBA16F, GL_RGBA, GL_FLOAT, nullptr, false);
@@ -510,7 +510,7 @@ pbr_renderer::pbr_renderer(const renderer_settings settings) : settings(settings
 
         // Attachments
         glNamedFramebufferTexture(eyeFramebuffers[camIdx], GL_COLOR_ATTACHMENT0, eyeTextures[camIdx], 0);
-        glNamedFramebufferTexture(eyeFramebuffers[camIdx], GL_DEPTH_STENCIL_ATTACHMENT, eyeDepthTextures[camIdx], 0);
+        glNamedFramebufferTexture(eyeFramebuffers[camIdx], GL_DEPTH_ATTACHMENT, eyeDepthTextures[camIdx], 0);
 
         eyeFramebuffers[camIdx].check_complete();
     }

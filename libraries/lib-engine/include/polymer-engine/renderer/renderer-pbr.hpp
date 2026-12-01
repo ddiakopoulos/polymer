@@ -132,7 +132,7 @@ namespace polymer
         gl_texture_2d dfg_lut;
 
         // MSAA Targets
-        gl_renderbuffer multisampleRenderbuffers[2]; // color, depth/stencil
+        gl_renderbuffer multisampleRenderbuffers[2]; // color, depth
         gl_framebuffer multisampleFramebuffer;
 
         // Non-MSAA Targets
