@@ -71,6 +71,12 @@ struct material_editor_window final : public glfw_window
 
     imgui_ui_context mat_im_ui_ctx; // fixme
 
+    // Headless capture (editor --material-editor <name> with --capture): the panel is skipped and run() writes
+    // this window's back buffer on its capture_frame-th call, before its swap
+    std::string capture_path;
+    uint32_t capture_frame = 0;
+    uint32_t drawn_frames = 0;
+
     material_editor_window(gl_context * context,
         int w, int h,
         const std::string & title,
@@ -124,12 +130,25 @@ struct material_editor_window final : public glfw_window
         previewCam.pose = lookat_rh(float3(0, 0.25f, 2), float3(0, 0.001f, 0));
         auxImgui.reset(new gui::imgui_instance(window, true));
 
-        auto fontAwesomeBytes = read_file_binary("../assets/fonts/font_awesome_4.ttf");
+        auto fontAwesomeBytes = read_file_binary(global_asset_dir::get()->get_asset_dir() + "/fonts/font_awesome_4.ttf");
         auxImgui->append_icon_font(fontAwesomeBytes);
 
         arcball.reset(new arcball_controller({ (float)w, (float)h }));
 
         gui::make_light_theme();
+    }
+
+    // The panel assigns the preview material when it draws (after the preview render), so set both here
+    void select_material(const std::string & name)
+    {
+        const std::vector<material_handle> handles = material_handle::list();
+        assetSelection = -1;
+        for (size_t i = 0; i < handles.size(); ++i)
+        {
+            if (handles[i].name == name) assetSelection = int(i);
+        }
+        if (assetSelection < 0) throw std::runtime_error("[material-editor] no material named " + name);
+        material_comp->material = material_handle(name);
     }
 
     virtual void on_input(const polymer::app_input_event & e) override final
@@ -247,164 +266,63 @@ struct material_editor_window final : public glfw_window
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glViewport(0, previewHeight, width, height);
 
-            auxImgui->begin_frame();
-            gui::imgui_fixed_window_begin("material-editor", { { 0, 0 },{ width, int(height - previewHeight) } });
-
-            ImGui::Dummy({ 0, 12 });
-
-            if (ImGui::Button(" " ICON_FA_PLUS " Create Material ", { 160, 24 })) ImGui::OpenPopup("Create Material");
-            ImGui::SameLine();
-            if (ImGui::Button(" " ICON_FA_FILE " Save Materials ", { 160, 24 })) the_scene.mat_library->export_all(); // @tofix - export path?
-
-            if (ImGui::BeginPopupModal("Create Material", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+            if (capture_path.empty())   // a capture shows the preview, not the panel
             {
-                ImGui::Dummy({ 0, 6 });
-                gui::InputText("Name", &stringBuffer);
-                ImGui::Dummy({ 0, 6 });
+                auxImgui->begin_frame();
+                gui::imgui_fixed_window_begin("material-editor", { { 0, 0 },{ width, int(height - previewHeight) } });
 
-                // Make a list of the material types (i.e. pbr, blinn-phong, etc)
-                std::vector<std::string> materialTypes;
-                visit_subclasses((base_material*)nullptr, [&materialTypes](const char * name, auto * p)
-                {
-                    if (name != "polymer_default_material") materialTypes.push_back(name);
-                });
+                ImGui::Dummy({ 0, 12 });
 
-                static int materialTypeSelection = -1;
-                gui::Combo("Type", &materialTypeSelection, materialTypes);
-
-                ImGui::Dummy({ 0, 6 });
-
-                if (ImGui::Button("OK", ImVec2(120, 0)))
-                {
-                    if (!stringBuffer.empty() && materialTypeSelection >= 0 && materialTypeSelection < (int)materialTypes.size())
-                    {
-                        const std::string & selectedType = materialTypes[materialTypeSelection];
-                        if (selectedType == "polymer_pbr_standard")
-                        {
-                            auto new_material = std::make_shared<polymer_pbr_standard>();
-                            the_scene.mat_library->register_material(stringBuffer, new_material);
-                        }
-                        else if (selectedType == "polymer_blinn_phong_standard")
-                        {
-                            auto new_material = std::make_shared<polymer_blinn_phong_standard>();
-                            the_scene.mat_library->register_material(stringBuffer, new_material);
-                        }
-                        else if (selectedType == "polymer_wireframe_material")
-                        {
-                            auto new_material = std::make_shared<polymer_wireframe_material>();
-                            the_scene.mat_library->register_material(stringBuffer, new_material);
-                        }
-                        else if (selectedType == "polymer_pbr_bubble")
-                        {
-                            auto new_material = std::make_shared<polymer_pbr_bubble>();
-                            the_scene.mat_library->register_material(stringBuffer, new_material);
-                        }
-                    }
-
-                    stringBuffer.clear();
-                    ImGui::CloseCurrentPopup();
-                }
-
-                ImGui::SetItemDefaultFocus();
+                if (ImGui::Button(" " ICON_FA_PLUS " Create Material ", { 160, 24 })) ImGui::OpenPopup("Create Material");
                 ImGui::SameLine();
-                if (ImGui::Button("Cancel", ImVec2(120, 0))) { ImGui::CloseCurrentPopup(); }
-                ImGui::EndPopup();
-            }
+                if (ImGui::Button(" " ICON_FA_FILE " Save Materials ", { 160, 24 })) the_scene.mat_library->export_all(); // @tofix - export path?
 
-            // Only draw the list of materials if there's no asset selected in the editor.
-            // This is a bit of a UX hack.
-            if (inspected_entity == kInvalidEntity)
-            {
-                ImGui::Dummy({ 0, 12 });
-                ImGuiTextFilter textFilter;
-                textFilter.Draw(" " ICON_FA_SEARCH "  ");
-                ImGui::Dummy({ 0, 12 });
-
-                // Draw the listbox of materials
-                draw_listbox<material_handle>("Materials", textFilter, assetSelection);
-                ImGui::Dummy({ 0, 12 });
-                ImGui::Separator();
-            }
-
-            if (assetSelection >= 0)
-            {
-                auto index_to_handle_name = [](const uint32_t index) -> std::string
+                if (ImGui::BeginPopupModal("Create Material", NULL, ImGuiWindowFlags_AlwaysAutoResize))
                 {
-                    uint32_t idx = 0;
-                    for (auto & m : asset_handle<std::shared_ptr<base_material>>::list())
+                    ImGui::Dummy({ 0, 6 });
+                    gui::InputText("Name", &stringBuffer);
+                    ImGui::Dummy({ 0, 6 });
+
+                    // Make a list of the material types (i.e. pbr, blinn-phong, etc)
+                    std::vector<std::string> materialTypes;
+                    visit_subclasses((base_material*)nullptr, [&materialTypes](const char * name, auto * p)
                     {
-                        if (index == idx) return m.name;
-                        idx++;
-                    }
-                    return {};
-                };
+                        if (name != "polymer_default_material") materialTypes.push_back(name);
+                    });
 
-                // Set the material on the preview mesh
-                // This is by index. Future: might be easier if materials were entities too.
-                std::shared_ptr<base_material> mat = material_handle::list()[assetSelection].get();
-                const std::string material_handle_name = index_to_handle_name(assetSelection);
+                    static int materialTypeSelection = -1;
+                    gui::Combo("Type", &materialTypeSelection, materialTypes);
 
-                material_comp->material = material_handle(material_handle_name);
-                assert(!material_handle_name.empty());
-
-                ImGui::Text("Material: %s", material_handle_name.c_str());
-                ImGui::Dummy({ 0, 12 });
-
-                // If we have a selected entity, show override mode. Otherwise edit base material.
-                if (inspected_entity != kInvalidEntity)
-                {
-                    base_object & insp_obj = the_scene.get_graph().get_object(inspected_entity);
-                    if (auto * mc = insp_obj.get_component<material_component>())
-                    {
-                        ImGui::Text("Object: %s", insp_obj.name.c_str());
-                        ImGui::Dummy({ 0, 8 });
-
-                        inspect_material_overrides(mat_im_ui_ctx, mat.get(), mc->override_table);
-                    }
-                }
-                else
-                {
-                    ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "(editing base material)");
-                    ImGui::Dummy({ 0, 8 });
-
-                    inspect_material(mat_im_ui_ctx, mat.get());
-                }
-
-                ImGui::Dummy({ 0, 12 });
-
-                // Shouldn't be able to delete the default material from the UI
-                if (material_handle_name != material_library::kDefaultMaterialId)
-                {
-                    if (ImGui::Button(" " ICON_FA_TRASH " Delete Material "))
-                    {
-                        ImGui::OpenPopup("Delete Material");
-                    }
-                }
-                ImGui::Dummy({ 0, 12 });
-
-                if (ImGui::BeginPopupModal("Delete Material", NULL, ImGuiWindowFlags_AlwaysAutoResize))
-                {
-                    ImGui::Text("Are you sure you want \nto delete %s?", material_handle_name.c_str());
+                    ImGui::Dummy({ 0, 6 });
 
                     if (ImGui::Button("OK", ImVec2(120, 0)))
                     {
-                        if (inspected_entity != kInvalidEntity)
+                        if (!stringBuffer.empty() && materialTypeSelection >= 0 && materialTypeSelection < (int)materialTypes.size())
                         {
-                            // Set the inspected entity to the default material
-                            base_object & insp_obj = the_scene.get_graph().get_object(inspected_entity);
-                            if (auto * mc = insp_obj.get_component<material_component>())
+                            const std::string & selectedType = materialTypes[materialTypeSelection];
+                            if (selectedType == "polymer_pbr_standard")
                             {
-                                mc->material = material_handle(material_library::kDefaultMaterialId);
+                                auto new_material = std::make_shared<polymer_pbr_standard>();
+                                the_scene.mat_library->register_material(stringBuffer, new_material);
+                            }
+                            else if (selectedType == "polymer_blinn_phong_standard")
+                            {
+                                auto new_material = std::make_shared<polymer_blinn_phong_standard>();
+                                the_scene.mat_library->register_material(stringBuffer, new_material);
+                            }
+                            else if (selectedType == "polymer_wireframe_material")
+                            {
+                                auto new_material = std::make_shared<polymer_wireframe_material>();
+                                the_scene.mat_library->register_material(stringBuffer, new_material);
+                            }
+                            else if (selectedType == "polymer_pbr_bubble")
+                            {
+                                auto new_material = std::make_shared<polymer_pbr_bubble>();
+                                the_scene.mat_library->register_material(stringBuffer, new_material);
                             }
                         }
 
-                        // Set the preview entity to the default material
-                        material_comp->material = material_handle(material_library::kDefaultMaterialId);
-
-                        // This item must have been selected, so we must force unselect it
-                        assetSelection = -1;
-
-                        the_scene.mat_library->remove_material(material_handle_name);
+                        stringBuffer.clear();
                         ImGui::CloseCurrentPopup();
                     }
 
@@ -413,12 +331,116 @@ struct material_editor_window final : public glfw_window
                     if (ImGui::Button("Cancel", ImVec2(120, 0))) { ImGui::CloseCurrentPopup(); }
                     ImGui::EndPopup();
                 }
+
+                // Only draw the list of materials if there's no asset selected in the editor.
+                // This is a bit of a UX hack.
+                if (inspected_entity == kInvalidEntity)
+                {
+                    ImGui::Dummy({ 0, 12 });
+                    ImGuiTextFilter textFilter;
+                    textFilter.Draw(" " ICON_FA_SEARCH "  ");
+                    ImGui::Dummy({ 0, 12 });
+
+                    // Draw the listbox of materials
+                    draw_listbox<material_handle>("Materials", textFilter, assetSelection);
+                    ImGui::Dummy({ 0, 12 });
+                    ImGui::Separator();
+                }
+
+                if (assetSelection >= 0)
+                {
+                    auto index_to_handle_name = [](const uint32_t index) -> std::string
+                    {
+                        uint32_t idx = 0;
+                        for (auto & m : asset_handle<std::shared_ptr<base_material>>::list())
+                        {
+                            if (index == idx) return m.name;
+                            idx++;
+                        }
+                        return {};
+                    };
+
+                    // Set the material on the preview mesh
+                    // This is by index. Future: might be easier if materials were entities too.
+                    std::shared_ptr<base_material> mat = material_handle::list()[assetSelection].get();
+                    const std::string material_handle_name = index_to_handle_name(assetSelection);
+
+                    material_comp->material = material_handle(material_handle_name);
+                    assert(!material_handle_name.empty());
+
+                    ImGui::Text("Material: %s", material_handle_name.c_str());
+                    ImGui::Dummy({ 0, 12 });
+
+                    // If we have a selected entity, show override mode. Otherwise edit base material.
+                    if (inspected_entity != kInvalidEntity)
+                    {
+                        base_object & insp_obj = the_scene.get_graph().get_object(inspected_entity);
+                        if (auto * mc = insp_obj.get_component<material_component>())
+                        {
+                            ImGui::Text("Object: %s", insp_obj.name.c_str());
+                            ImGui::Dummy({ 0, 8 });
+
+                            inspect_material_overrides(mat_im_ui_ctx, mat.get(), mc->override_table);
+                        }
+                    }
+                    else
+                    {
+                        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "(editing base material)");
+                        ImGui::Dummy({ 0, 8 });
+
+                        inspect_material(mat_im_ui_ctx, mat.get());
+                    }
+
+                    ImGui::Dummy({ 0, 12 });
+
+                    // Shouldn't be able to delete the default material from the UI
+                    if (material_handle_name != material_library::kDefaultMaterialId)
+                    {
+                        if (ImGui::Button(" " ICON_FA_TRASH " Delete Material "))
+                        {
+                            ImGui::OpenPopup("Delete Material");
+                        }
+                    }
+                    ImGui::Dummy({ 0, 12 });
+
+                    if (ImGui::BeginPopupModal("Delete Material", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+                    {
+                        ImGui::Text("Are you sure you want \nto delete %s?", material_handle_name.c_str());
+
+                        if (ImGui::Button("OK", ImVec2(120, 0)))
+                        {
+                            if (inspected_entity != kInvalidEntity)
+                            {
+                                // Set the inspected entity to the default material
+                                base_object & insp_obj = the_scene.get_graph().get_object(inspected_entity);
+                                if (auto * mc = insp_obj.get_component<material_component>())
+                                {
+                                    mc->material = material_handle(material_library::kDefaultMaterialId);
+                                }
+                            }
+
+                            // Set the preview entity to the default material
+                            material_comp->material = material_handle(material_library::kDefaultMaterialId);
+
+                            // This item must have been selected, so we must force unselect it
+                            assetSelection = -1;
+
+                            the_scene.mat_library->remove_material(material_handle_name);
+                            ImGui::CloseCurrentPopup();
+                        }
+
+                        ImGui::SetItemDefaultFocus();
+                        ImGui::SameLine();
+                        if (ImGui::Button("Cancel", ImVec2(120, 0))) { ImGui::CloseCurrentPopup(); }
+                        ImGui::EndPopup();
+                    }
+                }
+
+                ImGui::Dummy({ 0, 12 });
+
+                gui::imgui_fixed_window_end();
+                auxImgui->end_frame();
             }
-
-            ImGui::Dummy({ 0, 12 });
-
-            gui::imgui_fixed_window_end();
-            auxImgui->end_frame();
 
             if (assetSelection >= 0)
             {
@@ -429,6 +451,8 @@ struct material_editor_window final : public glfw_window
             gl_check_error(__FILE__, __LINE__);
 
             glFlush();
+
+            if (!capture_path.empty() && ++drawn_frames == capture_frame) write_back_buffer_png(window, capture_path);
 
             glfwSwapBuffers(window);
         }

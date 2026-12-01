@@ -877,6 +877,18 @@ IMPLEMENT_MAIN(int argc, char * argv[])
         }
         if (polymer::get_app_harness_config().frames > 0) app.show_imgui = false;   // a capture gates the viewport; the panels show live timings
         for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--scene") app.import_scene(argv[i + 1]);
+        for (int i = 1; i + 1 < argc; ++i)
+        {
+            if (std::string(argv[i]) != "--material-editor") continue;
+            app.open_material_editor();
+            app.material_editor->select_material(argv[i + 1]);
+
+            // The material window captures itself: main_loop copies the config when it starts and then skips its own write
+            polymer::app_harness_config & harness = polymer::get_app_harness_config();
+            app.material_editor->capture_path = harness.capture_path;
+            app.material_editor->capture_frame = harness.frames;
+            harness.capture_path.clear();
+        }
         app.main_loop();
     }
     catch (const std::exception & e)

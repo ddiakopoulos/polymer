@@ -10,9 +10,7 @@
 
 using namespace polymer;
 
-// The main window's back buffer as an RGB PNG at framebuffer size. Read before the swap (after it the back
-// buffer is undefined); a multisampled default framebuffer resolves on read.
-inline void write_back_buffer_png(GLFWwindow * window, const std::string & path)
+void polymer::write_back_buffer_png(GLFWwindow * window, const std::string & path)
 {
     glfwMakeContextCurrent(window);   // on_draw may leave a secondary window's context current (editor tool windows)
     int width = 0, height = 0;

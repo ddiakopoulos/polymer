@@ -132,6 +132,10 @@ namespace polymer
     // the app is constructed: the GL debug-context hint is read when the first window is created.
     void parse_app_args(int argc, char * argv[]);
 
+    // The window's back buffer as an RGB PNG at framebuffer size. Read before the swap (after it the back
+    // buffer is undefined); a multisampled default framebuffer resolves on read. Makes the window's context current.
+    void write_back_buffer_png(GLFWwindow * window, const std::string & path);
+
     extern int Main(int argc, char * argv[]);
         
 } // end namespace polymer
