@@ -36,10 +36,10 @@ material_library::material_library()
     instances[kDefaultMaterialId] = inst; 
 }
 
+// No export here: every scene::reset destroys the library, and the material editor's "Save Materials" is the only export path
 material_library::~material_library()
 {
-    export_all();
-    instances.clear(); // Should we also call material_handle::destroy(...) for all the material assets? 
+    instances.clear(); // Should we also call material_handle::destroy(...) for all the material assets?
 }
 
 void material_library::export_all()
@@ -69,6 +69,19 @@ void material_library::import_material(const std::string & path)
             if (type_name == get_typename<polymer_pbr_standard>())
             {
                 std::shared_ptr<polymer_pbr_standard> new_instance(new polymer_pbr_standard());
+                *new_instance = inst.value();
+
+                material_instance inst;
+                inst.name = name;
+                inst.origin_path = parent_path;
+                inst.instance = new_instance;
+                instances[name] = inst;
+
+                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<base_material>>(new_instance));
+            }
+            else if (type_name == get_typename<polymer_pbr_bubble>())
+            {
+                std::shared_ptr<polymer_pbr_bubble> new_instance(new polymer_pbr_bubble());
                 *new_instance = inst.value();
 
                 material_instance inst;
