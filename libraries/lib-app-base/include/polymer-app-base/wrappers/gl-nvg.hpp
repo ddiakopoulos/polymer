@@ -90,11 +90,9 @@ namespace polymer
                 glNamedFramebufferTexture(framebuffer[i], GL_COLOR_ATTACHMENT0, texture[i], 0);
 
                 // Create stencil renderbuffer (required for NanoVG polygon fills)
-                glGenRenderbuffers(1, &stencil_rbo[i]);
-                glBindRenderbuffer(GL_RENDERBUFFER, stencil_rbo[i]);
-                glRenderbufferStorage(GL_RENDERBUFFER, GL_STENCIL_INDEX8, static_cast<GLsizei>(size.x), static_cast<GLsizei>(size.y));
+                glCreateRenderbuffers(1, &stencil_rbo[i]);
+                glNamedRenderbufferStorage(stencil_rbo[i], GL_STENCIL_INDEX8, static_cast<GLsizei>(size.x), static_cast<GLsizei>(size.y));
                 glNamedFramebufferRenderbuffer(framebuffer[i], GL_STENCIL_ATTACHMENT, GL_RENDERBUFFER, stencil_rbo[i]);
-                glBindRenderbuffer(GL_RENDERBUFFER, 0);
 
                 framebuffer[i].check_complete();
             }

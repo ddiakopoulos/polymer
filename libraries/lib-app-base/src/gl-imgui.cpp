@@ -265,20 +265,15 @@ namespace gui
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
         
         // Upload texture to graphics system
-        GLint last_texture;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &last_texture);
-        glGenTextures(1, &data.FontTexture);
-        glBindTexture(GL_TEXTURE_2D, data.FontTexture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        
+        glCreateTextures(GL_TEXTURE_2D, 1, &data.FontTexture);
+        glTextureStorage2D(data.FontTexture, 1, GL_RGBA8, width, height);
+        glTextureSubImage2D(data.FontTexture, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        glTextureParameteri(data.FontTexture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(data.FontTexture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
         // Store our identifier
         io.Fonts->SetTexID((ImTextureID)(intptr_t)data.FontTexture);
-        
-        // Restore state
-        glBindTexture(GL_TEXTURE_2D, last_texture);
-        
+
         return true;
     }
     
@@ -286,12 +281,6 @@ namespace gui
     {
         ImGui::SetCurrentContext(data.context);
 
-        // Backup GL state
-        GLint last_texture, last_array_buffer, last_vertex_array;
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &last_texture);
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &last_array_buffer);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &last_vertex_array);
-        
         const GLchar *vertex_shader =
         "#version 330\n"
         "uniform mat4 ProjMtx;\n"
@@ -336,29 +325,28 @@ namespace gui
         data.AttribLocationUV = glGetAttribLocation(data.ShaderHandle, "UV");
         data.AttribLocationColor = glGetAttribLocation(data.ShaderHandle, "Color");
         
-        glGenBuffers(1, &data.VboHandle);
-        glGenBuffers(1, &data.ElementsHandle);
-        
-        glGenVertexArrays(1, &data.VaoHandle);
-        glBindVertexArray(data.VaoHandle);
-        glBindBuffer(GL_ARRAY_BUFFER, data.VboHandle);
-        glEnableVertexAttribArray(data.AttribLocationPosition);
-        glEnableVertexAttribArray(data.AttribLocationUV);
-        glEnableVertexAttribArray(data.AttribLocationColor);
-        
-        #define OFFSETOF(TYPE, ELEMENT) ((size_t)&(((TYPE *)0)->ELEMENT))
-        glVertexAttribPointer(data.AttribLocationPosition, 2, GL_FLOAT, GL_FALSE, sizeof(ImDrawVert), (GLvoid*)OFFSETOF(ImDrawVert, pos));
-        glVertexAttribPointer(data.AttribLocationUV, 2, GL_FLOAT, GL_FALSE, sizeof(ImDrawVert), (GLvoid*)OFFSETOF(ImDrawVert, uv));
-        glVertexAttribPointer(data.AttribLocationColor, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(ImDrawVert), (GLvoid*)OFFSETOF(ImDrawVert, col));
-        #undef OFFSETOF
-        
+        glCreateBuffers(1, &data.VboHandle);
+        glCreateBuffers(1, &data.ElementsHandle);
+
+        // One vertex buffer binding (0) feeds all three attributes; the element buffer stays attached to the VAO
+        const GLuint position = static_cast<GLuint>(data.AttribLocationPosition);
+        const GLuint uv = static_cast<GLuint>(data.AttribLocationUV);
+        const GLuint color = static_cast<GLuint>(data.AttribLocationColor);
+        glCreateVertexArrays(1, &data.VaoHandle);
+        glVertexArrayVertexBuffer(data.VaoHandle, 0, data.VboHandle, 0, sizeof(ImDrawVert));
+        glVertexArrayElementBuffer(data.VaoHandle, data.ElementsHandle);
+        glVertexArrayAttribFormat(data.VaoHandle, position, 2, GL_FLOAT, GL_FALSE, offsetof(ImDrawVert, pos));
+        glVertexArrayAttribFormat(data.VaoHandle, uv, 2, GL_FLOAT, GL_FALSE, offsetof(ImDrawVert, uv));
+        glVertexArrayAttribFormat(data.VaoHandle, color, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(ImDrawVert, col));
+        glVertexArrayAttribBinding(data.VaoHandle, position, 0);
+        glVertexArrayAttribBinding(data.VaoHandle, uv, 0);
+        glVertexArrayAttribBinding(data.VaoHandle, color, 0);
+        glEnableVertexArrayAttrib(data.VaoHandle, position);
+        glEnableVertexArrayAttrib(data.VaoHandle, uv);
+        glEnableVertexArrayAttrib(data.VaoHandle, color);
+
         create_fonts_texture();
-        
-        // Restore modified GL state
-        glBindTexture(GL_TEXTURE_2D, last_texture);
-        glBindBuffer(GL_ARRAY_BUFFER, last_array_buffer);
-        glBindVertexArray(last_vertex_array);
-        
+
         return true;
     }
     
@@ -452,8 +440,6 @@ namespace gui
         // Backup GL state
         GLint last_program; glGetIntegerv(GL_CURRENT_PROGRAM, &last_program);
         GLint last_texture; glGetIntegerv(GL_TEXTURE_BINDING_2D, &last_texture);
-        GLint last_array_buffer; glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &last_array_buffer);
-        GLint last_element_array_buffer; glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &last_element_array_buffer);
         GLint last_vertex_array; glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &last_vertex_array);
         GLint last_blend_src; glGetIntegerv(GL_BLEND_SRC, &last_blend_src);
         GLint last_blend_dst; glGetIntegerv(GL_BLEND_DST, &last_blend_dst);
@@ -500,11 +486,8 @@ namespace gui
             const ImDrawList* cmd_list = drawData->CmdLists[n];
             const ImDrawIdx* idx_buffer_offset = 0;
 
-            glBindBuffer(GL_ARRAY_BUFFER, data.VboHandle);
-            glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)cmd_list->VtxBuffer.size() * sizeof(ImDrawVert), (GLvoid*)&cmd_list->VtxBuffer.front(), GL_STREAM_DRAW);
-
-            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, data.ElementsHandle);
-            glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)cmd_list->IdxBuffer.size() * sizeof(ImDrawIdx), (GLvoid*)&cmd_list->IdxBuffer.front(), GL_STREAM_DRAW);
+            glNamedBufferData(data.VboHandle, (GLsizeiptr)cmd_list->VtxBuffer.size() * sizeof(ImDrawVert), (GLvoid*)&cmd_list->VtxBuffer.front(), GL_STREAM_DRAW);
+            glNamedBufferData(data.ElementsHandle, (GLsizeiptr)cmd_list->IdxBuffer.size() * sizeof(ImDrawIdx), (GLvoid*)&cmd_list->IdxBuffer.front(), GL_STREAM_DRAW);
 
             for (const ImDrawCmd* pcmd = cmd_list->CmdBuffer.begin(); pcmd != cmd_list->CmdBuffer.end(); pcmd++)
             {
@@ -526,8 +509,6 @@ namespace gui
         glUseProgram(last_program);
         glBindTexture(GL_TEXTURE_2D, last_texture);
         glBindVertexArray(last_vertex_array);
-        glBindBuffer(GL_ARRAY_BUFFER, last_array_buffer);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, last_element_array_buffer);
         glBlendEquationSeparate(last_blend_equation_rgb, last_blend_equation_alpha);
         glBlendFunc(last_blend_src, last_blend_dst);
         if (last_enable_blend) glEnable(GL_BLEND); else glDisable(GL_BLEND);

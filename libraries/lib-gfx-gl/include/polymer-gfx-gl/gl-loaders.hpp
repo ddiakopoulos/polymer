@@ -74,59 +74,37 @@ namespace polymer
                lower_name.find("emissive") != std::string::npos;
     }
 
-    inline gl_texture_2d load_image(const std::string & path, bool flip = false)
+    // Mipmapped texture from an image file. Rows upload tightly packed (GL_UNPACK_ALIGNMENT 1, restored afterwards).
+    // srgb applies to 3- and 4-channel images; 1- and 2-channel images are linear R8 / RG8.
+    inline gl_texture_2d load_image_texture(const std::string & path, const bool flip, const bool srgb)
     {
-        auto binaryFile = polymer::read_file_binary(path);
+        int32_t width = 0, height = 0, channels = 0;
+        const std::vector<uint8_t> pixels = load_image_data(path, &width, &height, &channels, flip);
 
-        if (flip) stbi_set_flip_vertically_on_load(1);
-        else stbi_set_flip_vertically_on_load(0);
-
-        int width, height, nBytes;
-        auto data = stbi_load_from_memory(binaryFile.data(), (int)binaryFile.size(), &width, &height, &nBytes, 0);
-
-        gl_texture_2d tex;
-        switch (nBytes)
+        GLenum internal_fmt = 0, format = 0;
+        switch (channels)
         {
-        case 1: tex.setup(width, height, GL_RED, GL_RED, GL_UNSIGNED_BYTE, data, true); break;
-        case 2: tex.setup(width, height, GL_RED, GL_RED, GL_UNSIGNED_SHORT, data, true); break;
-        case 3: tex.setup(width, height, GL_RGB, GL_RGB, GL_UNSIGNED_BYTE, data, true); break;
-        case 4: tex.setup(width, height, GL_RGBA, GL_RGBA, GL_UNSIGNED_BYTE, data, true); break;
+        case 1: internal_fmt = GL_RED; format = GL_RED; break;
+        case 2: internal_fmt = GL_RG; format = GL_RG; break;
+        case 3: internal_fmt = srgb ? GL_SRGB8 : GL_RGB; format = GL_RGB; break;
+        case 4: internal_fmt = srgb ? GL_SRGB8_ALPHA8 : GL_RGBA; format = GL_RGBA; break;
         default: throw std::runtime_error("unsupported number of channels");
         }
 
-        glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-
-        stbi_image_free(data);
-        return tex;
-    }
-
-    inline gl_texture_2d load_image_srgb(const std::string & path, bool flip = false)
-    {
-        auto binaryFile = polymer::read_file_binary(path);
-
-        if (flip) stbi_set_flip_vertically_on_load(1);
-        else stbi_set_flip_vertically_on_load(0);
-
-        int width, height, nBytes;
-        auto data = stbi_load_from_memory(binaryFile.data(), (int)binaryFile.size(), &width, &height, &nBytes, 0);
-
+        GLint last_alignment = 4;
+        glGetIntegerv(GL_UNPACK_ALIGNMENT, &last_alignment);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         gl_texture_2d tex;
-        switch (nBytes)
-        {
-        case 1: tex.setup(width, height, GL_RED, GL_RED, GL_UNSIGNED_BYTE, data, true); break;
-        case 2: tex.setup(width, height, GL_RED, GL_RED, GL_UNSIGNED_SHORT, data, true); break;
-        case 3: tex.setup(width, height, GL_SRGB8, GL_RGB, GL_UNSIGNED_BYTE, data, true); break;
-        case 4: tex.setup(width, height, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, data, true); break;
-        default: throw std::runtime_error("unsupported number of channels");
-        }
+        tex.setup(width, height, internal_fmt, format, GL_UNSIGNED_BYTE, pixels.data(), true);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, last_alignment);
 
         glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-
-        stbi_image_free(data);
         return tex;
     }
+
+    inline gl_texture_2d load_image(const std::string & path, bool flip = false) { return load_image_texture(path, flip, false); }
+    inline gl_texture_2d load_image_srgb(const std::string & path, bool flip = false) { return load_image_texture(path, flip, true); }
 
     inline gl_texture_cube load_cubemap(const gli::texture_cube & tex)
     {
