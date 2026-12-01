@@ -23,8 +23,7 @@ namespace polymer
 
     // Stable (texel-snapped, bounding-sphere) cascades for a directional light. The clip parameters are never named
     // near/far: windows.h defines both as macros.
-    inline shadow_cascades fit_shadow_cascades(const float4x4 & view, const float near_clip, const float far_clip, const float aspect, const float vfov,
-                                               const float3 & light_dir, const float resolution, const float split_lambda, const uint32_t cascade_count)
+    inline shadow_cascades fit_shadow_cascades(const float4x4 & view, const float near_clip, const float far_clip, const float aspect, const float vfov, const float3 & light_dir, const float resolution, const float split_lambda, const uint32_t cascade_count)
     {
         shadow_cascades out;
 
