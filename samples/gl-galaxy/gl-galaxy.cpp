@@ -131,8 +131,7 @@ sample_gl_galaxy::sample_gl_galaxy() : polymer_app(1920, 1080, "galaxy-sim", 4)
     glfwMakeContextCurrent(window);
 
     // Enable point sprite features
-    glEnable(GL_PROGRAM_POINT_SIZE);
-    glEnable(GL_POINT_SPRITE);
+    glEnable(GL_PROGRAM_POINT_SIZE);   // point sprites (gl_PointCoord) are always on in the core profile
 
     cam.set_eye_position({0, 12, 17});
     cam.set_target({0, -2, 0});
