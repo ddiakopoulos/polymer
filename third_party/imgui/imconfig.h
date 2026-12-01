@@ -118,7 +118,10 @@
 // Your renderer backend will need to support it (most example renderer backends support both 16/32-bit indices).
 // Another way to allow large meshes while keeping 16-bit indices is to handle ImDrawCmd::VtxOffset in your renderer.
 // Read about ImGuiBackendFlags_RendererHasVtxOffset for details.
-//#define ImDrawIdx unsigned int
+// ENABLED (plotter-2024 curve-relief, 2026-08-01): dense 2D editor canvases (girih region tints + curve
+// networks) exceed 64K verts in one window and 16-bit indices wrap into webbed-triangle garbage.
+// gl-imgui.cpp already selects GL_UNSIGNED_SHORT/INT by sizeof(ImDrawIdx), so this is the whole fix.
+#define ImDrawIdx unsigned int
 
 //---- Override ImDrawCallback signature (will need to modify renderer backends accordingly)
 //struct ImDrawList;
