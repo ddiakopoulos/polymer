@@ -52,6 +52,7 @@ if (NOT TARGET kissfft)
     set(KISSFFT_TEST OFF CACHE INTERNAL "Build kissfft tests")
     set(KISSFFT_TOOLS OFF CACHE INTERNAL "Build kissfft tools")
     set(KISSFFT_STATIC ON CACHE INTERNAL "Build kissfft as static library")
+    set(KISSFFT_USE_ALLOCA OFF CACHE INTERNAL "alloca.h does not exist on MSVC")
     add_subdirectory(${THIRD_PARTY_DIR}/kissfft kissfft)
 endif()
 
