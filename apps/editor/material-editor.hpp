@@ -5,8 +5,10 @@
 
 #include "polymer-engine/material.hpp"
 #include "polymer-engine/renderer/renderer-pbr.hpp"
+#include "polymer-engine/renderer/renderer-core.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/scene.hpp"
+#include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/object.hpp"
 #include "gizmo-controller.hpp"
 #include "editor-inspector-ui.hpp"
@@ -49,14 +51,12 @@ struct material_editor_window final : public glfw_window
     std::unique_ptr<gui::imgui_instance> auxImgui;
     std::unique_ptr<arcball_controller> arcball;
 
-    std::unique_ptr<pbr_renderer> preview_renderer;
+    std::unique_ptr<next::pbr_renderer> preview_renderer;
+    next::renderer_settings preview_settings;
     std::unique_ptr<material_component> material_comp;
     std::unique_ptr<mesh_component> mesh_comp;
-    std::unique_ptr<transform_component> xform_comp;
     std::unique_ptr<ibl_component> ibl_cubemap;
-    std::unique_ptr<directional_light_component> preview_sunlight;
-
-    render_component preview_renderable;
+    transform preview_pose;     // the arcball rotates it; the sphere's world matrix
 
     perspective_camera previewCam;
 
@@ -89,15 +89,9 @@ struct material_editor_window final : public glfw_window
 
         fullscreen_surface.reset(new simple_texture_view());
 
-        renderer_settings previewSettings;
-        previewSettings.renderSize = int2(w, previewHeight);
-        previewSettings.msaaSamples = samples;
-        previewSettings.performanceProfiling = false;
-        previewSettings.useDepthPrepass = false;
-        previewSettings.tonemapEnabled = false;
-        previewSettings.shadowsEnabled = false;
-
-        preview_renderer.reset(new pbr_renderer(previewSettings));
+        preview_renderer.reset(new next::pbr_renderer(global_asset_dir::get()->get_asset_dir()));
+        preview_settings.msaa_samples = static_cast<uint32_t>(samples);
+        preview_settings.tonemap.enabled = false;
 
         // Create debug sphere asset and assign to a handle
         // These are created on the this gl context and cached as global variables in the asset table. It will be re-assigned
@@ -111,21 +105,7 @@ struct material_editor_window final : public glfw_window
         material_comp.reset(new material_component());
         material_comp->material = material_handle(material_library::kDefaultMaterialId);
 
-        xform_comp.reset(new transform_component(transform(), float3(1.f)));
-
-        preview_renderable = render_component();
-        preview_renderable.world_matrix = xform_comp->local_pose.matrix();
-        preview_renderable.material = material_comp.get();
-        preview_renderable.mesh = mesh_comp.get();
-
         ibl_cubemap.reset(new ibl_component());
-
-        // Setup a directional light for the preview so PBR materials are visible
-        preview_sunlight.reset(new directional_light_component());
-        preview_sunlight->enabled = true;
-        preview_sunlight->data.direction = normalize(float3(1.f, 1.f, 1.f)); // Light coming from upper-right-front
-        preview_sunlight->data.color = float3(1.f, 1.f, 1.f);
-        preview_sunlight->data.amount = 2.f;
 
         previewCam.pose = lookat_rh(float3(0, 0.25f, 2), float3(0, 0.001f, 0));
         auxImgui.reset(new gui::imgui_instance(window, true));
@@ -163,9 +143,7 @@ struct material_editor_window final : public glfw_window
         else if (e.type == app_input_event::CURSOR && e.drag)
         {
             arcball->mouse_drag(e.cursor);
-            xform_comp->local_pose.orientation = safe_normalize(
-                arcball->currentQuat * xform_comp->local_pose.orientation);
-            preview_renderable.world_matrix = xform_comp->local_pose.matrix();
+            preview_pose.orientation = safe_normalize(arcball->currentQuat * preview_pose.orientation);
         }
     }
 
@@ -191,7 +169,7 @@ struct material_editor_window final : public glfw_window
         }
     }
 
-    void run()
+    void run(float time)
     {
         if (!window) return;
         if (!glfwWindowShouldClose(window))
@@ -247,19 +225,33 @@ struct material_editor_window final : public glfw_window
                 inspected_entity = kInvalidEntity;
             }
 
-            // A valid asset selection means the preview mesh would have a valid material
-            if (assetSelection >= 0)
+            // A valid asset selection means the preview mesh would have a valid material. A minimized window is 0x0,
+            // and render() throws on an empty size.
+            next::frame_outputs outputs;
+            if (assetSelection >= 0 && width > 0 && height > 0)
             {
-                // Construct ad-hoc payload
-                render_payload preview_payload = {};
-                preview_payload.clear_color = float4(0.25f, 0.25f, 0.25f, 1.f);
-                preview_payload.ibl_cubemap = ibl_cubemap.get();
-                preview_payload.sunlight = preview_sunlight.get();
-                preview_payload.views.push_back(view_data(0, previewCam.pose, previewCam.get_projection_matrix(width / float(previewHeight))));
-                preview_payload.render_components.push_back(preview_renderable);
+                const std::shared_ptr<base_material> & material = material_comp->material.get();
+                if (!material) throw std::runtime_error("[material-editor] material was not assigned - " + material_comp->material.name);
 
-                // Render
-                preview_renderer->render_frame(preview_payload);
+                next::frame_input frame;
+                frame.view = render_view_from_pose(previewCam.pose, previewCam.get_projection_matrix(width / float(previewHeight)));
+                frame.clear_color = float4(0.25f, 0.25f, 0.25f, 1.f);
+                frame.time = time;
+                frame.ibl = make_ibl_probe(*ibl_cubemap);
+
+                next::draw_item sphere(mesh_comp->mesh.get(), *material);
+                sphere.world = preview_pose.matrix();
+                frame.items.push_back(sphere);
+
+                // A sun so PBR materials are visible, without a shadow
+                next::directional_light sun;
+                sun.direction = normalize(float3(1.f, 1.f, 1.f)); // Light coming from upper-right-front
+                sun.color = float3(1.f, 1.f, 1.f);
+                sun.intensity = 2.f;
+                frame.lights.directional.push_back(sun);
+                frame.lights.shadow_light = -1;
+
+                outputs = preview_renderer->render(frame, preview_settings, output_target{0, int4(0, 0, width, int(previewHeight))});
             }
 
             glUseProgram(0);
@@ -442,10 +434,10 @@ struct material_editor_window final : public glfw_window
                 auxImgui->end_frame();
             }
 
-            if (assetSelection >= 0)
+            if (outputs.hdr != 0)
             {
                 glViewport(0, 0, width, previewHeight);
-                fullscreen_surface->draw(preview_renderer->get_color_texture(0));
+                fullscreen_surface->draw(outputs.hdr);
             }
 
             gl_check_error(__FILE__, __LINE__);

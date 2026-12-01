@@ -788,7 +788,7 @@ void scene_editor_app::on_draw()
 
     if (material_editor && material_editor->get_window())
     {
-        material_editor->run();
+        material_editor->run(static_cast<float>(frame_time_s));
         glfwMakeContextCurrent(window);
     }
 
