@@ -594,7 +594,6 @@ void radiance_cascades_app::on_draw()
     gui::imgui_fixed_window_end();
     imgui->end_frame();
 
-    glfwSwapBuffers(window);
 
     gl_check_error(__FILE__, __LINE__);
 }
@@ -603,6 +602,7 @@ int main(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         radiance_cascades_app app;
         app.main_loop();
     }

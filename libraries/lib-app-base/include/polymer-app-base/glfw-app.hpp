@@ -99,7 +99,6 @@ namespace polymer
         double fpsTime{ 0 };
         bool fullscreenState{ false };
 
-        void screenshot_impl();
         static void enter_fullscreen(GLFWwindow * window, int2 & windowedSize, int2 & windowedPos);
         static void exit_fullscreen(GLFWwindow * window, const int2 & windowedSize, const int2 & windowedPos);
         int2 windowedSize, windowedPos;
@@ -110,13 +109,29 @@ namespace polymer
         polymer_app(int w, int h, const std::string windowTitle, int glfwSamples = 1);
         ~polymer_app();
 
-        void main_loop();
+        void main_loop();   // poll, on_update, on_draw, capture, swap: on_draw never swaps the main window
         void exit();
         void set_fullscreen(bool state);
         bool get_fullscreen();
         void request_screenshot(const std::string & filename);
     };
         
+    // Headless capture, read by polymer_app::main_loop. frames > 0 turns it on: the loop runs exactly `frames`
+    // frames with a fixed 1/60 s timestep and no window input, writes the back buffer of the last frame to
+    // capture_path (when set) before that frame's swap, then closes the window. main_loop throws when the
+    // window closes before the last frame, so the app's main returns EXIT_FAILURE.
+    struct app_harness_config
+    {
+        uint32_t frames = 0;
+        std::string capture_path;
+    };
+
+    inline app_harness_config & get_app_harness_config() { static app_harness_config config; return config; }   // singleton
+
+    // Reads --gl-debug, --frames <n> and --capture <png>; every other argument is left to the app. Call it before
+    // the app is constructed: the GL debug-context hint is read when the first window is created.
+    void parse_app_args(int argc, char * argv[]);
+
     extern int Main(int argc, char * argv[]);
         
 } // end namespace polymer

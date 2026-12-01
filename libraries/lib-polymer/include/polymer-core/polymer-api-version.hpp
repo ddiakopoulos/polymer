@@ -10,6 +10,8 @@
 // plotter-2024 checks it at configure time (CMakeLists.txt parses the #define below)
 // and at compile time (static_assert in src/main.cpp).
 // History: 2 = polymer-gfx-gl/gl-debug.hpp (runtime GL debug output).
-#define POLYMER_API_VERSION 2
+//          3 = polymer_app::main_loop swaps the main window (clients drop glfwSwapBuffers from on_draw);
+//              parse_app_args (--gl-debug, --frames, --capture).
+#define POLYMER_API_VERSION 3
 
 #endif // end polymer_api_version_hpp

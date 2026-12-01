@@ -298,13 +298,13 @@ void sample_gl_debug_ui::on_draw()
 
     gl_check_error(__FILE__, __LINE__);
 
-    glfwSwapBuffers(window);
 }
 
 int main(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         sample_gl_debug_ui app;
         app.main_loop();
     }

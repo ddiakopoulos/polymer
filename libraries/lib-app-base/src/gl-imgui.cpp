@@ -29,6 +29,7 @@ namespace gui
         data.context = ImGui::CreateContext();
 
         ImGui::SetCurrentContext(data.context);
+        if (polymer::get_app_harness_config().frames > 0) ImGui::GetIO().IniFilename = nullptr;   // a capture's layout comes from code, and never overwrites imgui.ini
 
         if (use_default_font)
         {

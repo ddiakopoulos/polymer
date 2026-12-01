@@ -575,7 +575,6 @@ void sample_gl_coulomb_gas::on_draw()
 
     imgui->end_frame();
 
-    glfwSwapBuffers(window);
 
     gl_check_error(__FILE__, __LINE__);
 }
@@ -584,6 +583,7 @@ int main(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         sample_gl_coulomb_gas app;
         app.main_loop();
     }

@@ -851,14 +851,16 @@ void scene_editor_app::on_draw()
 
     gl_check_error(__FILE__, __LINE__);
 
-    glfwSwapBuffers(window);
 }
 
 IMPLEMENT_MAIN(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         scene_editor_app app;
+        if (polymer::get_app_harness_config().frames > 0) app.show_imgui = false;   // a capture gates the viewport; the panels show live timings
+        for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--scene") app.import_scene(argv[i + 1]);
         app.main_loop();
     }
     catch (const std::exception & e)

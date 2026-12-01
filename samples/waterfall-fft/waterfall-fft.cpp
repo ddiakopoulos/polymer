@@ -1441,13 +1441,13 @@ void sample_waterfall_fft::on_draw()
 
     gl_check_error(__FILE__, __LINE__);
 
-    glfwSwapBuffers(window);
 }
 
 int main(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         sample_waterfall_fft app;
         app.main_loop();
     }

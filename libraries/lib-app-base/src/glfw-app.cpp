@@ -10,6 +10,35 @@
 
 using namespace polymer;
 
+// The main window's back buffer as an RGB PNG at framebuffer size. Read before the swap (after it the back
+// buffer is undefined); a multisampled default framebuffer resolves on read.
+inline void write_back_buffer_png(GLFWwindow * window, const std::string & path)
+{
+    glfwMakeContextCurrent(window);   // on_draw may leave a secondary window's context current (editor tool windows)
+    int width = 0, height = 0;
+    glfwGetFramebufferSize(window, &width, &height);
+    if (width <= 0 || height <= 0) throw std::runtime_error("[capture] framebuffer is " + std::to_string(width) + "x" + std::to_string(height));
+    GLint previous_read = 0, previous_pack = 0, previous_alignment = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &previous_read);
+    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &previous_pack);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previous_alignment);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glNamedFramebufferReadBuffer(0, GL_BACK);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    std::vector<uint8_t> pixels(size_t(width) * size_t(height) * 3);
+    glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());   // RGB: default-framebuffer alpha means nothing
+    glPixelStorei(GL_PACK_ALIGNMENT, previous_alignment);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, previous_pack);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, previous_read);
+    const size_t row = size_t(width) * 3;
+    std::vector<uint8_t> flipped(pixels.size());
+    for (int y = 0; y < height; ++y) memcpy(flipped.data() + y * row, pixels.data() + (height - 1 - y) * row, row);
+    if (!stbi_write_png(path.c_str(), width, height, 3, flipped.data(), int(row))) throw std::runtime_error("[capture] could not write " + path);
+    printf("[capture] %s %dx%d\n", path.c_str(), width, height);
+    fflush(stdout);
+}
+
 static app_input_event generate_input_event(GLFWwindow * window, app_input_event::Type type, const float2 & cursor, int action)
 {
     app_input_event e;
@@ -141,6 +170,8 @@ glfw_window::~glfw_window()
 
 void glfw_window::preprocess_input(app_input_event & event)
 {
+    if (get_app_harness_config().frames > 0) return;   // the window opens under the cursor: a capture never sees input
+
     if (event.type == app_input_event::MOUSE)
     {
         if (event.is_down()) drag_count++;
@@ -215,60 +246,66 @@ void polymer_app::request_screenshot(const std::string & filename)
     screenshotPath = filename;
 }
 
-void polymer_app::screenshot_impl()
+void polymer::parse_app_args(int argc, char * argv[])
 {
-    int width, height;
-    glfwGetWindowSize(window, &width, &height);
-    int2 size(width, height);
-    auto timestamp = make_timestamp();
-    std::vector<uint8_t> screenShot(size.x * size.y * 4);
-    glReadPixels(0, 0, size.x, size.y, GL_RGBA, GL_UNSIGNED_BYTE, screenShot.data());
-    auto flipped = screenShot;
-    for (int y = 0; y < size.y; ++y) memcpy(flipped.data() + y * size.x * 4, screenShot.data() + (size.y - y - 1)*size.x * 4, size.x * 4);
-    stbi_write_png(std::string(screenshotPath + "-" + timestamp + ".png").c_str(), size.x, size.y, 4, flipped.data(), 4 * size.x);
-    screenshotPath.clear();
+    app_harness_config & harness = get_app_harness_config();
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string arg = argv[i];
+        if (arg == "--gl-debug") get_gl_debug_config().enabled = true;
+        else if (arg == "--frames" && i + 1 < argc) harness.frames = uint32_t(std::stoul(argv[++i]));   // garbage throws: a non-zero exit
+        else if (arg == "--capture" && i + 1 < argc) harness.capture_path = argv[++i];
+    }
+    if (!harness.capture_path.empty() && harness.frames == 0) harness.frames = 1;
 }
 
 void polymer_app::main_loop() 
 {
-    auto t0 = std::chrono::high_resolution_clock::now();
+    const app_harness_config harness = get_app_harness_config();
+    uint32_t drawn_frames = 0;
+    std::chrono::high_resolution_clock::time_point t0 = std::chrono::high_resolution_clock::now();
     
     while (!glfwWindowShouldClose(window)) 
     {
-        try
+        glfwPollEvents();
+
+        const std::chrono::high_resolution_clock::time_point t1 = std::chrono::high_resolution_clock::now();
+        const float timestep = std::chrono::duration<float>(t1 - t0).count();
+        t0 = t1;
+        
+        elapsedFrames++;
+        fpsTime += timestep;
+
+        if (fpsTime > 0.5f)
         {
-            glfwPollEvents();
-
-            auto t1 = std::chrono::high_resolution_clock::now();
-            auto timestep = std::chrono::duration<float>(t1 - t0).count();
-            t0 = t1;
-            
-            elapsedFrames++;
-            fpsTime += timestep;
-
-            if (fpsTime > 0.5f)
-            {
-                fps = elapsedFrames / fpsTime;
-                elapsedFrames = 0;
-                fpsTime = 0;
-            }
-
-            app_update_event e;
-            e.elapsed_s = glfwGetTime();
-            e.timestep_ms = timestep;
-            e.framesPerSecond = static_cast<float>(fps);
-            e.elapsedFrames = elapsedFrames;
-
-            on_update(e);
-            on_draw();
-
-            if (screenshotPath.size() > 0) screenshot_impl();
+            fps = elapsedFrames / fpsTime;
+            elapsedFrames = 0;
+            fpsTime = 0;
         }
-        catch(...)
+
+        // A capture depends on the frame count, not on wall time
+        app_update_event e;
+        e.elapsed_s = harness.frames > 0 ? drawn_frames / 60.0 : glfwGetTime();
+        e.timestep_ms = harness.frames > 0 ? 1.0f / 60.0f : timestep;
+        e.framesPerSecond = static_cast<float>(fps);
+        e.elapsedFrames = elapsedFrames;
+
+        on_update(e);
+        on_draw();
+        ++drawn_frames;
+
+        if (drawn_frames == harness.frames && !harness.capture_path.empty()) write_back_buffer_png(window, harness.capture_path);
+        if (!screenshotPath.empty())
         {
-            throw;
+            write_back_buffer_png(window, screenshotPath + "-" + make_timestamp() + ".png");
+            screenshotPath.clear();
         }
+
+        glfwSwapBuffers(window);
+        if (drawn_frames == harness.frames) glfwSetWindowShouldClose(window, 1);
     }
+
+    if (drawn_frames < harness.frames) throw std::runtime_error("[capture] the window closed after " + std::to_string(drawn_frames) + " of " + std::to_string(harness.frames) + " frames");
 }
 
 void polymer_app::exit()
@@ -277,6 +314,8 @@ void polymer_app::exit()
     glfwSetWindowShouldClose(window, 1);
 }
 
+// DEAD CODE (cleanup required): never called. IMPLEMENT_MAIN calls polymer::Main, the other apps define ::main,
+// and the unqualified main(argc, argv) below would call itself.
 namespace polymer
 {
     int main(int argc, char * argv[]) 

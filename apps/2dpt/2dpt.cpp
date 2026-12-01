@@ -1416,7 +1416,6 @@ void pathtracer_2d::on_draw()
 
     imgui->end_frame();
 
-    glfwSwapBuffers(window);
 
     gl_check_error(__FILE__, __LINE__);
 }
@@ -1425,7 +1424,10 @@ int main(int argc, char * argv[])
 {
     try
     {
-        pathtracer_2d app; app.main_loop();
+        polymer::parse_app_args(argc, argv);
+        pathtracer_2d app;
+        for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--scene" && !app.load_scene_from_file(argv[i + 1])) throw std::runtime_error(std::string("could not load scene ") + argv[i + 1]);
+        app.main_loop();
     }
     catch (const std::exception & e)
     {

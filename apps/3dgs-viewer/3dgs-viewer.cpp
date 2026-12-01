@@ -1024,7 +1024,6 @@ struct gs_viewer_app final : public polymer_app
             igm->end_frame();
         }
 
-        glfwSwapBuffers(window);
 
         harness_frame_index++;
 
@@ -1225,6 +1224,7 @@ IMPLEMENT_MAIN(int argc, char * argv[])
 {
     try
     {
+        polymer::parse_app_args(argc, argv);
         const viewer_options opts = parse_viewer_options(argc, argv);
         gs_viewer_app app(opts);
         app.main_loop();
