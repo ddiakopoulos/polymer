@@ -20,6 +20,8 @@
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/asset/asset-import.hpp"
 #include "polymer-engine/scene.hpp"
+#include "polymer-engine/scene-render.hpp"
+#include "polymer-engine/renderer/renderer-core.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/asset/asset-resolver.hpp"
 
@@ -60,7 +62,9 @@ struct scene_editor_app final : public polymer_app
     std::unique_ptr<simple_texture_view> fullscreen_surface;
     std::shared_ptr<gizmo_controller> gizmo;
 
-    render_payload renderer_payload;
+    std::unique_ptr<next::pbr_renderer> renderer;
+    next::renderer_settings render_settings;
+    double frame_time_s = 0.0;
     scene the_scene;
 
     void draw_entity_scenegraph(const entity e);

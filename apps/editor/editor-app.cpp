@@ -14,6 +14,21 @@ inline void delete_selected_entity(gizmo_controller * gizmo, scene & scene)
     gizmo->clear();
 }
 
+// A combo over fixed values; a value that matches none of them shows an empty selection
+inline bool combo_uint(const char * label, uint32_t & value, const std::vector<uint32_t> & options)
+{
+    std::vector<std::string> labels;
+    int selection = -1;
+    for (size_t i = 0; i < options.size(); ++i)
+    {
+        labels.push_back(std::to_string(options[i]));
+        if (options[i] == value) selection = static_cast<int>(i);
+    }
+    if (!gui::Combo(label, &selection, labels) || selection < 0) return false;
+    value = options[selection];
+    return true;
+}
+
 scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Editor")
 {
     working_dir_on_launch = get_current_directory();
@@ -47,6 +62,11 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
        asset_base + "/shaders/renderer");
 
     fullscreen_surface.reset(new simple_texture_view());
+
+    // The old pbr_renderer defaults: cascaded shadows at 4096, the tonemap pass on (exposure 1, gamma 2.2, ACES)
+    renderer.reset(new next::pbr_renderer(asset_base));
+    render_settings.shadow.enabled = true;
+    render_settings.shadow.resolution = 4096;
 
     the_scene.reset({ width, height }, true);
 
@@ -119,7 +139,7 @@ void scene_editor_app::on_drop(std::vector<std::string> filepaths)
 void scene_editor_app::on_window_resize(int2 size)
 {
     // Iconification/minimization triggers an on_window_resize event with a zero size
-    // Note: Window resize reconfiguration is not currently supported
+    // The renderer's targets follow the window size on the next render(); on_draw skips rendering a 0x0 window
     (void)size;
 }
 
@@ -253,7 +273,7 @@ void scene_editor_app::import_scene(const std::string & path)
     if (!path.empty())
     {
         gizmo->clear();
-        renderer_payload.reset();
+        renderer->release_targets();
 
         int width, height;
         glfwGetWindowSize(window, &width, &height);
@@ -301,6 +321,8 @@ void scene_editor_app::on_update(const app_update_event & e)
     glfwGetWindowSize(window, &width, &height);
 
     set_working_directory(working_dir_on_launch);
+
+    frame_time_s = e.elapsed_s;
 
     editorProfiler.begin("on_update");
     flycam.update(e.timestep_ms);
@@ -383,94 +405,24 @@ void scene_editor_app::on_draw()
     const float4x4 viewMatrix = cam.get_view_matrix();
     const float4x4 viewProjectionMatrix = (projectionMatrix * viewMatrix);
 
+    next::frame_outputs outputs;
+    if (width > 0 && height > 0)   // a minimized window is 0x0, and render() throws on an empty size
     {
         editorProfiler.begin("gather-scene");
-
-        // Clear out transient scene payload data
-        renderer_payload.reset();
-
-        // Lambda to assemble render component from base_object
-        auto assemble_render_component = [](base_object & obj) {
-            render_component r;
-            r.material = obj.get_component<material_component>();
-            r.mesh = obj.get_component<mesh_component>();
-            if (auto * xform = obj.get_component<transform_component>())
-            {
-                r.world_matrix = xform->get_world_transform().matrix() * make_scaling_matrix(xform->local_scale);
-            }
-            r.render_sort_order = 0;
-            return r;
-        };
-
-        // Iterate all objects in the scene graph
-        for (auto & [e, obj] : the_scene.get_graph().graph_objects)
-        {
-            // Does the entity have a material? If so, we can render it.
-            if (auto * mat_c = obj.get_component<material_component>())
-            {
-                auto * mesh_c = obj.get_component<mesh_component>();
-                if (!mesh_c) continue; // for the case that we just created a material component and haven't set a mesh yet
-
-                render_component r = assemble_render_component(obj);
-                renderer_payload.render_components.push_back(r);
-            }
-
-            // IBL cubemap
-            if (auto * cubemap = obj.get_component<ibl_component>())
-            {
-                renderer_payload.ibl_cubemap = cubemap;
-            }
-
-            // Procedural skybox
-            if (auto * proc_skybox = obj.get_component<procedural_skybox_component>())
-            {
-                renderer_payload.procedural_skybox = proc_skybox;
-                if (proc_skybox->sun_directional_light != kInvalidEntity)
-                {
-                    // Use scene::get_object which returns nullptr for invalid entities,
-                    // not scene_graph::get_object which creates empty entries via operator[]
-                    if (base_object * sun_obj = the_scene.get_object(proc_skybox->sun_directional_light))
-                    {
-                        if (auto * sunlight = sun_obj->get_component<directional_light_component>())
-                        {
-                            renderer_payload.sunlight = sunlight;
-                        }
-                    }
-                }
-            }
-
-            // Point lights
-            if (auto * pt_light_c = obj.get_component<point_light_component>())
-            {
-                renderer_payload.point_lights.push_back(pt_light_c);
-            }
-        }
-
-        // Add debug renderer entity
-        entity debug_ent = polymer::global_debug_mesh_manager::get()->get_entity();
-        if (debug_ent != kInvalidEntity)
-        {
-            base_object & debug_obj = the_scene.get_graph().get_object(debug_ent);
-            const auto debug_renderer_entity = assemble_render_component(debug_obj);
-            if (debug_renderer_entity.mesh && debug_renderer_entity.material)
-                renderer_payload.render_components.push_back(debug_renderer_entity);
-        }
-
-        // Add single-viewport camera
-        renderer_payload.views.push_back(view_data(0, cam.pose, projectionMatrix));
-
+        next::frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
+        frame.time = static_cast<float>(frame_time_s);
         editorProfiler.end("gather-scene");
 
         // Submit scene to the scene renderer
         editorProfiler.begin("submit-scene");
-        the_scene.get_renderer()->render_frame(renderer_payload);
+        outputs = renderer->render(frame, render_settings, output_target{0, int4(0, 0, width, height)});
         editorProfiler.end("submit-scene");
 
         // Draw to screen framebuffer
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
-        fullscreen_surface->draw(the_scene.get_renderer()->get_color_texture(0));
+        fullscreen_surface->draw(render_settings.tonemap.enabled ? outputs.display : outputs.hdr);
 
         if (show_grid)
         {
@@ -541,7 +493,6 @@ void scene_editor_app::on_draw()
                 if (!export_path.empty())
                 {
                     //gizmo->clear();
-                    renderer_payload.render_components.clear();
                     the_scene.export_environment(export_path);
                     glfwSetWindowTitle(window, export_path.c_str());
 
@@ -563,8 +514,8 @@ void scene_editor_app::on_draw()
             gizmo->clear();
 
             the_scene.reset({ width, height }, true);
+            renderer->release_targets();
 
-            renderer_payload.render_components.clear();
             glfwSetWindowTitle(window, "New Scene");
             currently_open_scene = "New Scene";
         }
@@ -775,24 +726,22 @@ void scene_editor_app::on_draw()
 
                 ImGui::SliderFloat("Far Clip", &cam.farclip, 2.f, 256.f);
 
-                renderer_settings lastSettings = the_scene.get_renderer()->settings;
-                if (build_imgui(im_ui_ctx, "Renderer", *the_scene.get_renderer()))
-                {
-                    the_scene.get_renderer()->gpuProfiler.set_enabled(the_scene.get_renderer()->settings.performanceProfiling);
-                    the_scene.get_renderer()->cpuProfiler.set_enabled(the_scene.get_renderer()->settings.performanceProfiling);
-                }
+                combo_uint("MSAA Samples", render_settings.msaa_samples, {1, 2, 4, 8});
+                ImGui::Checkbox("Tonemap Pass", &render_settings.tonemap.enabled);
+                ImGui::SliderFloat("Exposure", &render_settings.tonemap.exposure, 0.1f, 10.f);
+                ImGui::SliderFloat("Gamma", &render_settings.tonemap.gamma, 1.f, 3.f);
+                ImGui::SliderInt("Tonemap Mode", &render_settings.tonemap.mode, 0, 2);   // 0 none, 1 Reinhard, 2 ACES (Narkowicz)
 
                 ImGui::Dummy({ 0, 10 });
 
                 ImGui::Dummy({ 0, 10 });
 
-                if (auto * shadows = the_scene.get_renderer()->get_shadow_pass())
+                if (ImGui::TreeNode("Shadow Mapping"))
                 {
-                    if (ImGui::TreeNode("Shadow Mapping"))
-                    {
-                        build_imgui(im_ui_ctx, "shadows", *shadows);
-                        ImGui::TreePop();
-                    }
+                    ImGui::Checkbox("Shadows", &render_settings.shadow.enabled);
+                    combo_uint("Resolution", render_settings.shadow.resolution, {1024, 2048, 4096});
+                    ImGui::SliderFloat("Cascade Split", &render_settings.shadow.split_lambda, 0.05f, 1.0f);
+                    ImGui::TreePop();
                 }
 
                 ImGui::TreePop();
@@ -800,11 +749,8 @@ void scene_editor_app::on_draw()
 
             ImGui::Dummy({ 0, 10 });
 
-            if (the_scene.get_renderer()->settings.performanceProfiling)
-            {
-                for (auto & t : the_scene.get_renderer()->gpuProfiler.get_data()) ImGui::Text("[Renderer GPU] %s %f ms", t.first.c_str(), t.second);
-                for (auto & t : the_scene.get_renderer()->cpuProfiler.get_data()) ImGui::Text("[Renderer CPU] %s %f ms", t.first.c_str(), t.second);
-            }
+            ImGui::Text("[Renderer GPU] %f ms", outputs.gpu_ms);
+            ImGui::Text("[Renderer CPU] %f ms", outputs.cpu_ms);
 
             ImGui::Dummy({ 0, 10 });
 
