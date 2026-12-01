@@ -5,6 +5,8 @@
 #include "polymer-engine/system/system-render.hpp"
 #include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/renderer-util.hpp"
+#include "polymer-engine/renderer/shadow-cascades.hpp"
+#include "polymer-engine/renderer/dfg-lut.hpp"
 
 using namespace polymer;
 
@@ -23,88 +25,13 @@ stable_cascaded_shadows::stable_cascaded_shadows()
 
 void stable_cascaded_shadows::update_cascades(const float4x4 & view, const float near, const float far, const float aspectRatio, const float vfov, const float3 & lightDir)
 {
-    nearPlanes.clear();
-    farPlanes.clear();
-    splitPlanes.clear();
-    viewMatrices.clear();
-    projMatrices.clear();
-    shadowMatrices.clear();
-
-    for (size_t C = 0; C < uniforms::NUM_CASCADES; ++C)
-    {
-        const float splitIdx = uniforms::NUM_CASCADES;
-
-        // Find the split planes using GPU Gem 3. Chap 10 "Practical Split Scheme".
-        // http://http.developer.nvidia.com/GPUGems3/gpugems3_ch10.html
-        const float splitNear = C > 0 ? mix(near + (static_cast<float>(C) / splitIdx) * (far - near),
-            near * pow(far / near, static_cast<float>(C) / splitIdx), splitLambda) : near;
-
-        const float splitFar = C < splitIdx - 1 ? mix(near + (static_cast<float>(C + 1) / splitIdx) * (far - near),
-            near * pow(far / near, static_cast<float>(C + 1) / splitIdx), splitLambda) : far;
-
-        const float4x4 splitProjectionMatrix = make_projection_matrix(vfov, aspectRatio, splitNear, splitFar);
-
-        // Extract the frustum points
-        float4 splitFrustumVerts[8] = {
-            { -1.f, -1.f, -1.f, 1.f }, // Near plane
-            { -1.f,  1.f, -1.f, 1.f },
-            { +1.f,  1.f, -1.f, 1.f },
-            { +1.f, -1.f, -1.f, 1.f },
-            { -1.f, -1.f,  1.f, 1.f }, // Far plane
-            { -1.f,  1.f,  1.f, 1.f },
-            { +1.f,  1.f,  1.f, 1.f },
-            { +1.f, -1.f,  1.f, 1.f }
-        };
-
-        for (unsigned int j = 0; j < 8; ++j)
-        {
-            splitFrustumVerts[j] = float4(transform_coord(inverse((splitProjectionMatrix * view)), splitFrustumVerts[j].xyz), 1);
-        }
-
-        float3 frustumCentroid = float3(0, 0, 0);
-        for (size_t i = 0; i < 8; ++i) frustumCentroid += splitFrustumVerts[i].xyz;
-        frustumCentroid /= 8.0f;
-
-        // Calculate the radius of a bounding sphere surrounding the frustum corners in worldspace
-        // This can be precomputed if the camera frustum does not change
-        float sphereRadius = 0.0f;
-        for (int i = 0; i < 8; ++i)
-        {
-            const float dist = length(splitFrustumVerts[i].xyz - frustumCentroid) * 1.0f;
-            sphereRadius = std::max(sphereRadius, dist);
-        }
-
-        sphereRadius = (std::ceil(sphereRadius * 16.0f) / 16.0f);
-
-        const float3 maxExtents = float3(sphereRadius, sphereRadius, sphereRadius);
-        const float3 minExtents = -maxExtents;
-
-        const transform cascadePose = lookat_rh(frustumCentroid + lightDir * -minExtents.z, frustumCentroid);
-        const float4x4 splitViewMatrix = cascadePose.view_matrix();
-
-        const float3 cascadeExtents = maxExtents - minExtents;
-        float4x4 shadowProjectionMatrix = make_orthographic_matrix(minExtents.x, maxExtents.x, minExtents.y, maxExtents.y, 0.0f, cascadeExtents.z);
-
-        // Create a rounding matrix by projecting the world-space origin and determining the fractional offset in texel space
-        float3 shadowOrigin = transform_coord((shadowProjectionMatrix * splitViewMatrix), float3(0, 0, 0));
-        shadowOrigin *= (resolution * 0.5f);
-
-        const float4 roundedOrigin = round(float4(shadowOrigin, 1));
-        float4 roundOffset = roundedOrigin - float4(shadowOrigin, 1);
-        roundOffset *= 2.0f / resolution;
-        roundOffset.z = 0;
-        roundOffset.w = 0;
-        shadowProjectionMatrix[3] += roundOffset;
-
-        const float4x4 theShadowMatrix = (shadowProjectionMatrix * splitViewMatrix);
-
-        viewMatrices.push_back(splitViewMatrix);
-        projMatrices.push_back(shadowProjectionMatrix);
-        shadowMatrices.push_back(theShadowMatrix);
-        splitPlanes.push_back(float2(splitNear, splitFar));
-        nearPlanes.push_back(-maxExtents.z);
-        farPlanes.push_back(-minExtents.z);
-    }
+    shadow_cascades c = fit_shadow_cascades(view, near, far, aspectRatio, vfov, lightDir, resolution, splitLambda, uniforms::NUM_CASCADES);
+    splitPlanes = std::move(c.split_planes);
+    nearPlanes = std::move(c.near_planes);
+    farPlanes = std::move(c.far_planes);
+    viewMatrices = std::move(c.view_matrices);
+    projMatrices = std::move(c.proj_matrices);
+    shadowMatrices = std::move(c.shadow_matrices);
 }
 
 void stable_cascaded_shadows::pre_draw()
@@ -541,6 +468,7 @@ pbr_renderer::pbr_renderer(const renderer_settings settings) : settings(settings
 
     // Generate DFG LUT for IBL specular
     dfg_lut = generate_dfg_lut(128);
+    log::get()->import_log->info("Generated DFG LUT: {}x{}", 128, 128);
     gl_check_error(__FILE__, __LINE__);
 
     // Respect performance profiling settings on construction

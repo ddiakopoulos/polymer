@@ -17,6 +17,7 @@
 
 #include "polymer-engine/renderer/renderer-procedural-sky.hpp"
 #include "polymer-engine/renderer/renderer-uniforms.hpp"
+#include "polymer-engine/renderer/uniform-override.hpp"
 
 #include <algorithm>
 
@@ -347,10 +348,6 @@ namespace polymer
     //   material_component   //
     ////////////////////////////
 
-    struct uniform_override_t
-    {
-        std::unordered_map<std::string, polymer::uniform_variant_t> table;
-    };
     POLYMER_SETUP_TYPEID(uniform_override_t);
 
     template<class F> void visit_fields(uniform_override_t & o, F f) {

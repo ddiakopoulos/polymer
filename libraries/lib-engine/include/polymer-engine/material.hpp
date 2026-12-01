@@ -12,6 +12,7 @@
 #include "polymer-engine/shader-library.hpp"
 #include "polymer-engine/serialization.hpp"
 #include "polymer-engine/ecs/typeid.hpp"
+#include "polymer-engine/renderer/uniform-override.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -25,15 +26,6 @@ namespace polymer
     using json = nlohmann::json;
 
     typedef std::shared_ptr<polymer::shader_variant> cached_variant;
-
-    typedef nonstd::variant<
-        polymer::property<bool>,
-        polymer::property<int>,
-        polymer::property<float>,
-        polymer::property<float2>,
-        polymer::property<float3>,
-        polymer::property<float4>,
-        polymer::property<std::string>> uniform_variant_t;
 
     ///////////////////////
     //   base_material   //

@@ -241,23 +241,8 @@ void polymer_pbr_standard::update_uniforms(material_component * comp)
 
     program.uniform("u_opacity", opacity);
 
-    for (auto & uniform : uniform_table)
-    {
-        if (auto * val = nonstd::get_if<polymer::property<int>>(&uniform.second))    program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float>>(&uniform.second))  program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float2>>(&uniform.second)) program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float3>>(&uniform.second)) program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float4>>(&uniform.second)) program.uniform(uniform.first, *val);
-    }
-
-    for (auto & uniform_override : comp->override_table.table)
-    {
-        if (auto * val = nonstd::get_if<polymer::property<int>>(&uniform_override.second))    program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float>>(&uniform_override.second))  program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float2>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float3>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float4>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-    }
+    apply_uniform_table(program, uniform_table);
+    apply_uniform_table(program, comp->override_table.table);
 
     bindpoint = 0;
 
@@ -349,23 +334,8 @@ void polymer_pbr_bubble::update_uniforms(material_component * comp)
 
     program.uniform("u_opacity", opacity);
 
-    for (auto & uniform : uniform_table)
-    {
-        if (auto * val = nonstd::get_if<polymer::property<int>>(&uniform.second))    program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float>>(&uniform.second))  program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float2>>(&uniform.second)) program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float3>>(&uniform.second)) program.uniform(uniform.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float4>>(&uniform.second)) program.uniform(uniform.first, *val);
-    }
-
-    for (auto & uniform_override : comp->override_table.table)
-    {
-        if (auto * val = nonstd::get_if<polymer::property<int>>(&uniform_override.second))    program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float>>(&uniform_override.second))  program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float2>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float3>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-        if (auto * val = nonstd::get_if<polymer::property<float4>>(&uniform_override.second)) program.uniform(uniform_override.first, *val);
-    }
+    apply_uniform_table(program, uniform_table);
+    apply_uniform_table(program, comp->override_table.table);
 
     bindpoint = 0;
 
