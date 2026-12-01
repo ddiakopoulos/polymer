@@ -204,7 +204,7 @@ namespace polymer
             this->normalizedSunY = other.normalizedSunY;
             this->albedo = other.albedo;
             this->turbidity = other.turbidity;
-            set_sun_position(sunPosition.x, sunPosition.y);
+            return *this;
         }
 
         void render(const float4x4 & viewProj, const float3 & eyepoint, const float farClip)
@@ -280,8 +280,8 @@ namespace polymer
     public:
     
         gl_hosek_sky() { recompute(turbidity, albedo, normalizedSunY); }
-        gl_hosek_sky(const gl_hosek_sky & other) { recompute(turbidity, albedo, normalizedSunY); }
-        gl_hosek_sky & operator = (const gl_hosek_sky & other) { recompute(turbidity, albedo, normalizedSunY); return *this; }
+        gl_hosek_sky(const gl_hosek_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); }
+        gl_hosek_sky & operator = (const gl_hosek_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); return *this; }
 
         virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
         {
@@ -357,8 +357,8 @@ namespace polymer
     public:
     
         gl_preetham_sky() { recompute(turbidity, albedo, normalizedSunY); }
-        gl_preetham_sky(const gl_preetham_sky & other) { recompute(turbidity, albedo, normalizedSunY); }
-        gl_preetham_sky & operator = (const gl_preetham_sky & other) { recompute(turbidity, albedo, normalizedSunY); return *this; }
+        gl_preetham_sky(const gl_preetham_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); }
+        gl_preetham_sky & operator = (const gl_preetham_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); return *this; }
 
         virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
         {

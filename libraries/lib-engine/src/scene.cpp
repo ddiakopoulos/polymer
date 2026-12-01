@@ -279,7 +279,7 @@ void scene::reset(int2 default_renderer_resolution, bool create_default_entities
             base_object sun_obj("sun-light");
             sun_obj.add_component(transform_component());
             directional_light_component sun_light;
-            sun_light.data.direction = float3(0, -1, 0);
+            sun_light.data.direction = the_procedural_skybox.sky.get_sun_direction();
             sun_light.data.color = float3(1, 1, 1);
             sun_light.data.amount = 1.0f;
             sun_obj.add_component(sun_light);

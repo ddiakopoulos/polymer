@@ -123,7 +123,7 @@ struct material_editor_window final : public glfw_window
         // Setup a directional light for the preview so PBR materials are visible
         preview_sunlight.reset(new directional_light_component());
         preview_sunlight->enabled = true;
-        preview_sunlight->data.direction = normalize(float3(1.f, -1.f, -1.f)); // Light coming from upper-right-front
+        preview_sunlight->data.direction = normalize(float3(1.f, 1.f, 1.f)); // Light coming from upper-right-front
         preview_sunlight->data.color = float3(1.f, 1.f, 1.f);
         preview_sunlight->data.amount = 2.f;
 
