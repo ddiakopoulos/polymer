@@ -598,6 +598,7 @@ class gl_mesh
     GLenum drawMode = GL_TRIANGLES;
     GLenum indexType = 0;
     GLsizei indexCount = 0;
+    // DEAD CODE (cleanup required): instanceStride is written in set_instance_attribute and never read.
     GLsizei vertexStride = 0, instanceStride = 0;
 
 public:

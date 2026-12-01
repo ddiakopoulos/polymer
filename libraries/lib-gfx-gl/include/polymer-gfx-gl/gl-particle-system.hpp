@@ -166,6 +166,7 @@ namespace polymer
         void add(const float3 & position, const float3 & velocity, const float size, const float lifeMs);
 		void add(const float3 & position, const float4 & color, const float size);
 		void clear();
+        // DEAD CODE (cleanup required): should_swap is unused; draw always reads the current instance buffer.
         void draw(const float4x4 & viewMat, const float4x4 & projMat, gl_shader & shader, const bool should_swap = false) const;
         std::vector<particle> & get() { return particles; }
     };

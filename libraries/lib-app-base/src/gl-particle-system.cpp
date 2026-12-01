@@ -3,6 +3,7 @@
 
 using namespace polymer;
 
+// DEAD CODE (cleanup required): particle_parallel_for is never called.
 template<typename Fn>
 void particle_parallel_for(int n, Fn function, int target_concurrency = 0)
 {
