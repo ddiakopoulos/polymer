@@ -20,6 +20,10 @@
 //              usage, no quad overload); make_mesh_from_geometry uploads color as vec4 at location 2;
 //              update_mesh_from_geometry; removed setup_cube, gl_cubemap_capture (gl-camera-utils.hpp), dispatch_group_size,
 //              gl_query_object, particle trail; GL_EXT_direct_state_access no longer required.
-#define POLYMER_API_VERSION 7
+//          8 = gfx-gl primitives: gl_texture_2d::allocate, gl_texture_2d_array, gl_sampler (setup, set_compare,
+//              set_border_color), gl_shader_compute float3/int2/float4x4 uniforms; gl-render-target.hpp (gl_render_target,
+//              render_view, output_target, draw_fullscreen_triangle); gl-render-state.hpp (raster_state, apply_raster_state,
+//              gl_state_snapshot, capture_gl_state, restore_gl_state). Additive.
+#define POLYMER_API_VERSION 8
 
 #endif // end polymer_api_version_hpp
