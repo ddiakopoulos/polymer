@@ -49,7 +49,7 @@ struct sample_gl_render_offscreen final : public polymer_app
     camera_controller_fps flycam;
 
     std::unique_ptr<simple_texture_view> view;
-    gl_shader_monitor shader_mon{ "../../assets/" };
+    gl_shader_monitor shader_mon;
     shader_handle wireframe_handle{ "wireframe" };
     gl_renderable_grid grid;
 
@@ -160,7 +160,7 @@ void sample_gl_render_offscreen::on_update(const app_update_event & e)
 {
     int width, height;
     glfwGetWindowSize(window, &width, &height);
-    shader_mon.handle_recompile();
+    shader_mon.poll();
     flycam.update(e.timestep_ms);
 }
 

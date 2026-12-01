@@ -2,183 +2,107 @@
 
 using namespace polymer;
 
-////////////////////////////////////////
-//   Shader Preprocessing Functions   //
-////////////////////////////////////////
-
-std::string process_includes_recursive(const std::string & source, const std::string & includeSearchPath, std::vector<std::string> & includes, int depth)
+inline std::filesystem::file_time_type shader_file_stamp(const std::string & path)
 {
-    if (depth > 2) throw std::runtime_error("exceeded max include recursion depth");
-
-    static const std::regex re("^[ ]*#[ ]*include[ ]+[\"<](.*)[\">].*");
-    std::stringstream input;
-    std::stringstream output;
-
-    input << source;
-
-    size_t lineNumber = 1;
-    std::smatch matches;
-    std::string line;
-
-    while (std::getline(input, line))
-    {
-        if (std::regex_search(line, matches, re))
-        {
-            std::string includeFile = matches[1];
-            std::string includeString = read_file_text(includeSearchPath + "/" + includeFile);
-
-            if (!includeFile.empty())
-            {
-                includes.push_back(includeSearchPath + "/" + includeFile);
-                output << process_includes_recursive(includeString, includeSearchPath, includes, depth++) << std::endl;
-            }
-        }
-        else
-        {
-            output << "#line " << lineNumber << std::endl;
-            output << line << std::endl;
-        }
-        ++lineNumber;
-    }
-    return output.str();
+    std::error_code ec;
+    const std::filesystem::file_time_type stamp = std::filesystem::last_write_time(path, ec);
+    return ec ? std::filesystem::file_time_type::min() : stamp;
 }
 
-std::string preprocess_version(const std::string & source)
+inline std::string joined_defines(const std::vector<std::string> & defines)
 {
-    std::stringstream input;
-    std::stringstream output;
-
-    input << source;
-
-    size_t lineNumber = 1;
-    std::string line;
-    std::string version;
-
-    while (std::getline(input, line))
-    {
-        if (line.find("#version") != std::string::npos) version = line;
-        else output << line << std::endl;
-        ++lineNumber;
-    }
-
-    std::stringstream result;
-    result << version << std::endl << output.str();
-    return result.str();
+    std::string joined;
+    for (const std::string & define : defines) joined += (joined.empty() ? "" : " ") + define;
+    return joined;
 }
 
-gl_shader preprocess(const std::string & vertexShader,
-    const std::string & fragmentShader,
-    const std::string & geomShader,
-    const std::string & includeSearchPath,
-    const std::vector<std::string> & defines,
-    std::vector<std::string> & includes)
+gl_shader_asset::gl_shader_asset(const std::string & n, const std::string & v, const std::string & f, const std::string & g, const std::vector<std::string> & inc)
+    : name(n), vertex_path(v), fragment_path(f), geometry_path(g), include_dirs(inc)
 {
-    std::stringstream vertex;
-    std::stringstream fragment;
-    std::stringstream geom;
-
-    for (const auto define : defines)
+    for (const std::string & path : {v, f, g})
     {
-        if (vertexShader.size()) vertex << "#define " << define << std::endl;
-        if (fragmentShader.size()) fragment << "#define " << define << std::endl;
-        if (geomShader.size()) geom << "#define " << define << std::endl;
+        if (!path.empty() && !std::filesystem::exists(path)) throw std::runtime_error("shader " + name + ": no file " + path);
     }
+}
 
-    if (vertexShader.size()) vertex << vertexShader;
-    if (fragmentShader.size()) fragment << fragmentShader;
-    if (geomShader.size()) geom << geomShader;
+uint64_t gl_shader_asset::hash(const std::vector<std::string> & defines) const
+{
+    std::string joined;
+    for (const std::string & define : defines) joined += define + "\n";
+    return poly_hash_fnv1a(joined);
+}
 
-    if (geomShader.size())
-    {
-        return gl_shader(
-            preprocess_version(process_includes_recursive(vertex.str(), includeSearchPath, includes, 0)),
-            preprocess_version(process_includes_recursive(fragment.str(), includeSearchPath, includes, 0)),
-            preprocess_version(process_includes_recursive(geom.str(), includeSearchPath, includes, 0)));
-    }
+gl_shader gl_shader_asset::compile(const std::vector<std::string> & defines)
+{
+    const assembled_shader_source vertex = assemble_shader_source({vertex_path}, include_dirs, defines);
+    const assembled_shader_source fragment = assemble_shader_source({fragment_path}, include_dirs, defines);
+    std::vector<std::string> files = vertex.files;
+    files.insert(files.end(), fragment.files.begin(), fragment.files.end());
+
+    gl_shader program;
+    if (geometry_path.empty()) program = gl_shader(vertex.text, fragment.text);
     else
     {
-        return gl_shader(
-            preprocess_version(process_includes_recursive(vertex.str(), includeSearchPath, includes, 0)),
-            preprocess_version(process_includes_recursive(fragment.str(), includeSearchPath, includes, 0)));
+        const assembled_shader_source geometry = assemble_shader_source({geometry_path}, include_dirs, defines);
+        files.insert(files.end(), geometry.files.begin(), geometry.files.end());
+        program = gl_shader(vertex.text, fragment.text, geometry.text);
     }
+    for (const std::string & file : files) if (stamps.find(file) == stamps.end()) stamps[file] = shader_file_stamp(file);
+    return program;
 }
 
-///////////////////////////////////////
-//   gl_shader_asset implementation  //
-///////////////////////////////////////
-
-gl_shader_asset::gl_shader_asset(const std::string & n, const std::string & v, const std::string & f, const std::string & g, const std::string & inc) 
-    : name(n), vertexPath(v), fragmentPath(f), geomPath(g), includePath(inc) {}
-
-uint64_t gl_shader_asset::hash(const std::vector<std::string> & defines)
+std::shared_ptr<shader_variant> gl_shader_asset::get_variant(const std::vector<std::string> & defines)
 {
-    uint64_t sumOfHashes = 0;
-    for (auto & define : defines) sumOfHashes += poly_hash_fnv1a(define);
-    return sumOfHashes;
-}
+    const uint64_t key = hash(defines);
+    const std::unordered_map<uint64_t, std::shared_ptr<shader_variant>>::iterator found = shaders.find(key);
+    if (found != shaders.end()) return found->second;
 
-std::shared_ptr<shader_variant> gl_shader_asset::get_variant(const std::vector<std::string> defines)
-{
-    // Hash the defines
-    uint64_t theHash = hash(defines);
-
-    // Lookup if exists
-    auto itr = shaders.find(theHash);
-    if (itr != shaders.end()) return itr->second;
-
-    // Create if not
-    auto newVariant = std::make_shared<shader_variant>();
-    newVariant->shader = std::move(compile_variant(defines));
-    newVariant->defines = defines;
-    newVariant->hash = theHash;
-    shaders[theHash] = newVariant;
-    return newVariant;
+    std::shared_ptr<shader_variant> variant = std::make_shared<shader_variant>();
+    try
+    {
+        variant->shader = compile(defines);
+    }
+    catch (const std::exception & e)
+    {
+        throw std::runtime_error("shader " + name + " [" + joined_defines(defines) + "]: " + e.what());
+    }
+    variant->defines = defines;
+    variant->hash = key;
+    shaders[key] = variant;
+    return variant;
 }
 
 gl_shader & gl_shader_asset::get()
 {
-    std::shared_ptr<shader_variant> theDefault;
-    if (shaders.size() == 0) theDefault = get_variant();
-    else theDefault = shaders[0];
-    return theDefault->shader;
+    return get_variant({})->shader;
 }
 
-void gl_shader_asset::recompile_all()
+bool gl_shader_asset::poll()
 {
-    // Compile at least the default variant with no includes defined... 
-    if (shaders.empty())
+    // New stamps are recorded before compiling, so a file that fails is retried only once it changes again
+    bool changed = false;
+    for (std::pair<const std::string, std::filesystem::file_time_type> & stamp : stamps)
     {
-        auto newVariant = std::make_shared<shader_variant>();
-        newVariant->shader = std::move(compile_variant({}));
-        shaders[0] = newVariant;
-    }
-
-    for (auto & variant : shaders)
-    {
-        variant.second->shader = compile_variant(variant.second->defines);
-    }
-}
-
-gl_shader gl_shader_asset::compile_variant(const std::vector<std::string> defines)
-{
-    gl_shader variant;
-
-    try
-    {
-        if (defines.size() > 0 || includePath.size() > 0)
+        const std::filesystem::file_time_type now = shader_file_stamp(stamp.first);
+        if (now != stamp.second)
         {
-            variant = preprocess(read_file_text(vertexPath), read_file_text(fragmentPath), read_file_text(geomPath), includePath, defines, includes);
-        }
-        else
-        {
-            variant = gl_shader(read_file_text(vertexPath), read_file_text(fragmentPath), read_file_text(geomPath));
+            stamp.second = now;
+            changed = true;
         }
     }
-    catch (const std::exception & e)
-    {
-        //@todo use logger
-        std::cout << "Shader recompilation error: " << e.what() << std::endl;
-    }
+    if (!changed) return false;
 
-    return std::move(variant);
+    for (std::pair<const uint64_t, std::shared_ptr<shader_variant>> & entry : shaders)
+    {
+        try
+        {
+            entry.second->shader = compile(entry.second->defines);
+            std::cout << "[shader] recompiled " << name << " [" << joined_defines(entry.second->defines) << "]" << std::endl;
+        }
+        catch (const std::exception & e)
+        {
+            std::cout << "[shader] recompile FAILED " << name << " [" << joined_defines(entry.second->defines) << "]: " << e.what() << std::endl;
+        }
+    }
+    return true;
 }

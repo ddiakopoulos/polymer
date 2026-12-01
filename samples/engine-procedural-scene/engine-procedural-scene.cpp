@@ -41,7 +41,7 @@ sample_engine_procedural_scene::sample_engine_procedural_scene() : polymer_app(1
     glfwGetWindowSize(window, &width, &height);
     glViewport(0, 0, width, height);
 
-    shaderMonitor.reset(new gl_shader_monitor("../../assets/"));
+    shaderMonitor.reset(new gl_shader_monitor());
     fullscreen_surface.reset(new simple_texture_view());
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
@@ -116,7 +116,7 @@ void sample_engine_procedural_scene::on_update(const app_update_event & e)
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
-    shaderMonitor->handle_recompile();
+    shaderMonitor->poll();
 
     // Update all objects (calls on_update on each enabled object)
     the_scene.update(e.timestep_ms / 1000.0f);

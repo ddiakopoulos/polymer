@@ -124,7 +124,7 @@ sample_gl_particle_hull::sample_gl_particle_hull() : polymer_app(1280, 720, "sam
     glTextureParameteriEXT(particle_tex, GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
     particle_system.set_particle_texture(std::move(particle_tex));
 
-    shaderMonitor.reset(new gl_shader_monitor("../../assets"));
+    shaderMonitor.reset(new gl_shader_monitor());
 
     shaderMonitor->watch("particle-shader",
         "../../assets/shaders/renderer/particle_system_vert.glsl",
@@ -171,7 +171,7 @@ void sample_gl_particle_hull::on_update(const app_update_event & e)
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
-    shaderMonitor->handle_recompile();
+    shaderMonitor->poll();
     last_update = e;
 
     if (!pause) 

@@ -22,38 +22,26 @@ using namespace std::chrono;
 
 namespace polymer 
 {
-
+    // The registry of shader assets, each also reachable by name through shader_handle. poll() on the gl thread
+    // (once a frame is fine: it looks at the files at most every 250 ms) recompiles the assets whose files changed.
     class gl_shader_monitor
     {
         std::unordered_map<std::string, std::shared_ptr<gl_shader_asset>> assets;
+        std::chrono::steady_clock::time_point last_poll;
 
-        std::vector<std::string> search_paths;
-
-        std::thread watch_thread;
-        std::mutex watch_mutex;
-        std::atomic<bool> watch_should_exit{ false };
-        std::atomic<int> polling_thread_frequency{ 1000 };
-
-        void walk_asset_dir();
+        void add(const std::string & name, std::shared_ptr<gl_shader_asset> asset);
 
     public:
 
-        // This must be constructed on the gl thread
-        gl_shader_monitor(const std::string & asset_path);
-        ~gl_shader_monitor();
-
-        void add_search_path(const std::string & path);
-
-        // Call this regularly on the gl thread
-        void handle_recompile(const uint32_t polling_thread_frequency_milliseconds = 1009);
+        void poll();
 
         // Watch vertex and fragment (no #includes)
         void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path);
 
-        // Watch vertex and fragment with #includes
+        // Watch vertex and fragment with #includes resolved in include_path
         void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::string & include_path);
 
-        // Watch vertex and fragment and geometry with #includes
+        // Watch vertex and fragment and geometry with #includes resolved in include_path
         void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::string & geom_path, const std::string & include_path);
     };
 }

@@ -68,7 +68,7 @@ sample_engine_performance::sample_engine_performance() : polymer_app(1920, 1080,
 
     imgui.reset(new gui::imgui_instance(window, true));
 
-    shaderMonitor.reset(new gl_shader_monitor("../../assets/"));
+    shaderMonitor.reset(new gl_shader_monitor());
     fullscreen_surface.reset(new simple_texture_view());
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
@@ -160,7 +160,7 @@ void sample_engine_performance::on_update(const app_update_event & e)
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
-    shaderMonitor->handle_recompile();
+    shaderMonitor->poll();
 
     // NEW: Update all objects - calls on_update() on each enabled object
     scene.update(e.timestep_ms / 1000.0f);

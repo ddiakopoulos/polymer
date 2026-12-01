@@ -41,6 +41,7 @@ TARGETS = [
     dict(name='waterfall-fft', frames=16, gate='pixel'),                      # idle mesh; TAA jitter by frame index
     dict(name='3dgs-viewer', frames=8, gate='pixel', cwd='build', args=['--test-scene']),   # the app exits itself at frame 8
     dict(name='3dgs-viewer-sort', exe='3dgs-viewer', frames=0, gate='exit', cwd='build', args=['--test-sort']),
+    dict(name='editor-shader-gate', exe='polymer-scene-editor', frames=0, gate='exit', args=['--shader-gate']),   # assembler rules, every program and material variant
     dict(name='engine-performance', frames=30, gate='smoke'),                 # unseeded random scene
     dict(name='gl-meshline', frames=30, gate='smoke'),
     dict(name='gl-obb', frames=10, gate='smoke'),

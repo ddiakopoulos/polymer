@@ -44,8 +44,7 @@ sample_engine_procedural_material::sample_engine_procedural_material() : polymer
     glfwGetWindowSize(window, &width, &height);
     glViewport(0, 0, width, height);
 
-    shader_monitor.reset(new gl_shader_monitor("../../assets/")); // polymer root
-    shader_monitor->add_search_path("assets/"); // local
+    shader_monitor.reset(new gl_shader_monitor());
 
     fullscreen_surface.reset(new simple_texture_view());
 
@@ -141,7 +140,7 @@ void sample_engine_procedural_material::on_update(const app_update_event & e)
     int width, height;
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
-    shader_monitor->handle_recompile();
+    shader_monitor->poll();
 }
 
 void sample_engine_procedural_material::on_draw()

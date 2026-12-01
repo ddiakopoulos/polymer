@@ -1,6 +1,7 @@
 #include "polymer-engine/renderer/renderer-debug.hpp"
 #include "polymer-engine/renderer/renderer-util.hpp"
 #include "editor-app.hpp"
+#include "shader-gate.hpp"
 
 inline void delete_selected_entity(gizmo_controller * gizmo, scene & scene)
 {
@@ -301,7 +302,7 @@ void scene_editor_app::on_update(const app_update_event & e)
 
     editorProfiler.begin("on_update");
     flycam.update(e.timestep_ms);
-    shaderMonitor.handle_recompile();
+    shaderMonitor.poll();
     gizmo->on_update(cam, float2(static_cast<float>(width), static_cast<float>(height)));
     editorProfiler.end("on_update");
 }
@@ -859,6 +860,7 @@ IMPLEMENT_MAIN(int argc, char * argv[])
     {
         polymer::parse_app_args(argc, argv);
         scene_editor_app app;
+        for (int i = 1; i < argc; ++i) if (std::string(argv[i]) == "--shader-gate") return run_shader_gate("shader-gate-fixtures") ? EXIT_SUCCESS : EXIT_FAILURE;
         if (polymer::get_app_harness_config().frames > 0) app.show_imgui = false;   // a capture gates the viewport; the panels show live timings
         for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--scene") app.import_scene(argv[i + 1]);
         app.main_loop();

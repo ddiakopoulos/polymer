@@ -38,7 +38,7 @@ struct scene_editor_app final : public polymer_app
     perspective_camera cam;
     camera_controller_fps flycam;
     profiler<simple_cpu_timer> editorProfiler;
-    gl_shader_monitor shaderMonitor { "../assets/" };
+    gl_shader_monitor shaderMonitor;
     gl_renderable_grid grid;
 
     imgui_ui_context im_ui_ctx;
