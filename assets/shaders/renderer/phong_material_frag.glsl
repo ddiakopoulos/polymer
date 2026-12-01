@@ -77,7 +77,7 @@ void main()
 
         const vec3 irradiance = NdotL * u_directionalLight.color;
 
-        vec3 diffuseContrib, specContrib;
+        vec3 diffuseContrib = vec3(0.0), specContrib = vec3(0.0);
         diffuseContrib += irradiance * lambert_diffuse(diffuseColor);
         specContrib += irradiance * blinn_phong_specular(NdotH, LdotH, u_specularColor, u_specularShininess) * u_specularStrength;
 
@@ -109,7 +109,7 @@ void main()
 
         const vec3 irradiance = NdotL * u_pointLights[i].color;
 
-        vec3 diffuseContrib, specContrib;
+        vec3 diffuseContrib = vec3(0.0), specContrib = vec3(0.0);
         diffuseContrib += irradiance * lambert_diffuse(diffuseColor);
         specContrib += irradiance * blinn_phong_specular(NdotH, LdotH, u_specularColor, u_specularShininess) * u_specularStrength;
 
