@@ -149,8 +149,8 @@ sample_gl_debug_ui::sample_gl_debug_ui() : polymer_app(1280, 720, "sample-gl-deb
         read_file_text("../../assets/shaders/prototype/projector_multiply_frag.glsl"));
 
     cookie = load_image("../../assets/textures/projector/hexagon_select.png", false);
-    glTextureParameteriEXT(cookie, GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-    glTextureParameteriEXT(cookie, GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    glTextureParameteri(cookie, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(cookie, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     projector.set_shader(std::move(projector_shader));
 

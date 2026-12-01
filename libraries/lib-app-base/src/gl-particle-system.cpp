@@ -30,24 +30,28 @@ void particle_parallel_for(int n, Fn function, int target_concurrency = 0)
 gl_particle_system::gl_particle_system()
 {
     const float2 triangle_coords[] = { { 0,0 },{ 1,0 },{ 0,1 },{ 0,1 }, {1, 0}, {1, 1} };
-    glNamedBufferDataEXT(vertexBuffer, sizeof(triangle_coords), triangle_coords, GL_STATIC_DRAW);
-}
+    vertexBuffer.set_buffer_data(sizeof(triangle_coords), triangle_coords, GL_STATIC_DRAW);
 
-void gl_particle_system::set_trail_count(const size_t trail_count)
-{
-    trail = trail_count;
-}
+    // Binding 0 = the instance buffer (attached per draw): position (xyz) + size (w) and color, one per instance.
+    // Binding 1 = the quad's texcoords, one per vertex.
+    glVertexArrayAttribFormat(vao, 0, 4, GL_FLOAT, GL_FALSE, static_cast<GLuint>(offsetof(instance_data, position_size)));
+    glVertexArrayAttribFormat(vao, 1, 4, GL_FLOAT, GL_FALSE, static_cast<GLuint>(offsetof(instance_data, color)));
+    glVertexArrayAttribBinding(vao, 0, 0);
+    glVertexArrayAttribBinding(vao, 1, 0);
+    glVertexArrayBindingDivisor(vao, 0, 1);
 
-size_t gl_particle_system::get_trail_count() const
-{
-    return trail;
+    glVertexArrayAttribFormat(vao, 2, 2, GL_FLOAT, GL_FALSE, 0);
+    glVertexArrayAttribBinding(vao, 2, 1);
+    glVertexArrayVertexBuffer(vao, 1, vertexBuffer, 0, sizeof(float2));
+
+    for (GLuint i = 0; i < 3; ++i) glEnableVertexArrayAttrib(vao, i);
 }
 
 void gl_particle_system::set_particle_texture(gl_texture_2d && tex)
 {
     particle_tex = std::move(tex);
-    glTextureParameteriEXT(particle_tex, GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-    glTextureParameteriEXT(particle_tex, GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+    glTextureParameteri(particle_tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(particle_tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     use_alpha_mask_texture = true;
 }
 
@@ -122,27 +126,14 @@ void gl_particle_system::update(const float dt)
      
 		for (int i = 0; i < particles.size(); ++i) 
 		{
-			// Create instance particles, with an optional trail
-			for (int trail_idx = 0; trail_idx < (trail + 1); ++trail_idx)
-			{
-				// Apply trail modifiers
-				if (trail_idx >= 1)
-				{
-					particles[trail_idx].position -= particles[trail_idx].velocity * 0.001f;
-					particles[trail_idx].size *= 0.97f;
-				}
-			
-				// @fixme - need to account for trail
-				instances[i].position_size = float4(particles[i].position, particles[i].size);
-				instances[i].color = float4(particles[i].color);
-			}
+			instances[i].position_size = float4(particles[i].position, particles[i].size);
+			instances[i].color = float4(particles[i].color);
 		};
 	};
 
 	{
 		//scoped_timer t("gl_particle_system::upload");
-        // int buffer, int offset, int size bytes, data)
-		glNamedBufferSubDataEXT(instanceBuffers->previous(), 0, instances.size() * sizeof(instance_data), instances.data());
+		instanceBuffers->previous().set_buffer_sub_data(instances.size() * sizeof(instance_data), 0, instances.data());
         instanceBuffers->swap();
 	}
 }
@@ -180,34 +171,13 @@ void gl_particle_system::draw(
     if (use_alpha_mask_texture)
     {
         shader.uniform("u_use_alpha_mask", 1.f);
-        shader.texture("s_particleTex", 0, particle_tex, GL_TEXTURE_2D);
+        shader.texture("s_particle_tex", 0, particle_tex, GL_TEXTURE_2D);
     }
     else shader.uniform("u_use_alpha_mask", 0.f);
 
+    glVertexArrayVertexBuffer(vao, 0, instanceBuffers->current(), 0, sizeof(instance_data));
     glBindVertexArray(vao);
-    // Instance buffer contains position (xyz) and size/radius (w)
-    // An attribute is referred to as instanced if its GL_VERTEX_ATTRIB_ARRAY_DIVISOR value is non-zero. 
-    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffers->current());
-    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(instance_data), (GLvoid*)offsetof(instance_data, position_size));
-    glVertexAttribDivisor(0, 1);
-
-    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(instance_data), (GLvoid*)offsetof(instance_data, color));
-    glVertexAttribDivisor(1, 1); 
-
-    // Draw quad with texcoords
-    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(float2), nullptr);
-    glVertexAttribDivisor(2, 0); // If divisor is zero, the attribute at slot index advances once per vertex
-
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
     glDrawArraysInstanced(GL_TRIANGLES, 0, 6, (GLsizei)instances.size());
-    glDisableVertexAttribArray(0);
-    glDisableVertexAttribArray(1);
-    glDisableVertexAttribArray(2);
-
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(current_vao);
 
     if (wasBlendingEnabled) glEnable(GL_BLEND);

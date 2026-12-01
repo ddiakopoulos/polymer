@@ -120,8 +120,6 @@ sample_gl_particle_hull::sample_gl_particle_hull() : polymer_app(1280, 720, "sam
     pt_emitter.multiplier = 2;
 
     gl_texture_2d particle_tex = load_image("../../assets/textures/particle_alt_large.png");
-    glTextureParameteriEXT(particle_tex, GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
-    glTextureParameteriEXT(particle_tex, GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
     particle_system.set_particle_texture(std::move(particle_tex));
 
     shaderMonitor.reset(new gl_shader_monitor());

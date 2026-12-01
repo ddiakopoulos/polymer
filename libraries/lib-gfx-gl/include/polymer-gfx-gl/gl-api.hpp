@@ -205,22 +205,6 @@ struct gl_texture_2d : public gl_texture_2d_object
         this->width = static_cast<float>(width);
         this->height = static_cast<float>(height);
     }
-
-    void setup_cube(GLsizei width, GLsizei height, GLenum internal_fmt, GLenum format, GLenum type, const GLvoid * pixels, bool createMipmap = false)
-    {
-        for (int i = 0; i < 6; ++i) glTextureImage2DEXT(*this, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, internal_fmt, width, height, 0, format, type, pixels);
-        if (createMipmap) glGenerateTextureMipmapEXT(*this, GL_TEXTURE_CUBE_MAP);
-        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, createMipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_BASE_LEVEL, 0);
-        glTextureParameteriEXT(*this, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, 0);
-        this->width = static_cast<float>(width);
-        this->height = static_cast<float>(height);
-    }
 };
 
 struct gl_texture_cube : public gl_texture_cube_object
@@ -524,17 +508,6 @@ public:
     void dispatch(const linalg::aliases::uint3 & numGroups) const
     {
         dispatch(numGroups.x, numGroups.y, numGroups.z);
-    }
-
-    void dispatch_group_size(const GLuint numGroupsX, const GLuint numGroupsY, const GLuint numGroupsZ, const GLuint groupSizeX, const GLuint groupSizeY, const GLuint groupSizeZ) const
-    {
-        glUseProgram(program);
-        glDispatchComputeGroupSizeARB(numGroupsX, numGroupsY, numGroupsZ, groupSizeX, groupSizeY, groupSizeZ);
-    }
-
-    void dispatch_group_size(const linalg::aliases::uint3 & numGroups, const linalg::aliases::uint3 & groupSizes) const
-    {
-        dispatch_group_size(numGroups.x, numGroups.y, numGroups.z, groupSizes.x, groupSizes.y, groupSizes.z);
     }
 
     linalg::aliases::uint3 get_max_workgroup_size() const

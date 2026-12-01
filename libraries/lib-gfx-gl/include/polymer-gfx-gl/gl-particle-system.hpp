@@ -137,8 +137,8 @@ namespace polymer
 
 		ping_pong_buffer(const size_t size)
 		{
-			glNamedBufferDataEXT(buffer[0], size, nullptr, GL_STREAM_DRAW);
-			glNamedBufferDataEXT(buffer[1], size, nullptr, GL_STREAM_DRAW);
+			buffer[0].set_buffer_data(size, nullptr, GL_STREAM_DRAW);
+			buffer[1].set_buffer_data(size, nullptr, GL_STREAM_DRAW);
 		}
 
 		void swap() { active_ = 1 - active_; }
@@ -155,14 +155,11 @@ namespace polymer
         gl_buffer vertexBuffer;
         gl_vertex_array_object vao;
         std::vector<std::shared_ptr<particle_modifier>> particleModifiers;
-        size_t trail{ 0 };
         float elapsed_time_ms{ 0.f };
         gl_texture_2d particle_tex;
         bool use_alpha_mask_texture = false;
     public:
         gl_particle_system();
-        void set_trail_count(const size_t trail_count);
-        size_t get_trail_count() const;
         void set_particle_texture(gl_texture_2d && tex);
         void update(const float dt);
         void add_modifier(std::shared_ptr<particle_modifier> modifier);

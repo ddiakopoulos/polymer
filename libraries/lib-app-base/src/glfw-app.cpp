@@ -87,7 +87,6 @@ gl_context::gl_context()
     POLYMER_INFO("GLFW_VERSION   = " << glfwGetVersionString());
 
     std::vector<std::pair<std::string, bool>> extensions{
-        { "GL_EXT_direct_state_access", false },
         { "GL_KHR_debug", false },
         { "GL_EXT_blend_equation_separate", false },
     };
