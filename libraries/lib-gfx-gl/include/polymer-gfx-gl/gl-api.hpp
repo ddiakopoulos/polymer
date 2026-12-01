@@ -12,6 +12,7 @@
     #pragma warning(disable : 4800)
 #endif
 
+#include <cassert>
 #include <map>
 #include <unordered_map>
 #include <string>
@@ -618,17 +619,12 @@ class gl_mesh
 
     gl_buffer vertexBuffer;
     gl_buffer instanceBuffer;
+    gl_buffer indexBuffer;
 
-    struct submesh
-    {
-        gl_buffer indexBuffer;
-        GLsizei count{ 0 };
-    };
-
-    std::unordered_map<int, submesh> indexBuffers;
-
+    // Invariant: indexType != 0 <=> indexBuffer is attached to vao as its element buffer (set_index_data attaches, set_non_indexed detaches).
     GLenum drawMode = GL_TRIANGLES;
     GLenum indexType = 0;
+    GLsizei indexCount = 0;
     GLsizei vertexStride = 0, instanceStride = 0;
 
 public:
@@ -644,24 +640,23 @@ public:
     {
         drawMode = newMode;
         indexType = 0;
-        indexBuffers.clear();
+        indexCount = 0;
+        glVertexArrayElementBuffer(vao, 0);
+        indexBuffer = gl_buffer();
     }
 
     bool has_data() const { return vertexBuffer.size > 0; }
     
-    void draw_elements(int instances = 0, int submesh_index = 0)
+    void draw_elements(int instances = 0)
     {
         if (vertexBuffer.size)
         {
             glBindVertexArray(vao);
 
-            if (indexBuffers.size() >= 1)
+            if (indexType)
             {
-                submesh & idx = indexBuffers[submesh_index]; // note: will default construct
-
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx.indexBuffer);
-                if (instances) glDrawElementsInstanced(drawMode, idx.count, indexType, 0, instances);
-                else glDrawElements(drawMode, idx.count, indexType, nullptr);
+                if (instances) glDrawElementsInstanced(drawMode, indexCount, indexType, nullptr, instances);
+                else glDrawElements(drawMode, indexCount, indexType, nullptr);
             }
             else
             {
@@ -679,31 +674,37 @@ public:
 
     void set_instance_data(GLsizeiptr size, const GLvoid * data, GLenum usage) { instanceBuffer.set_buffer_data(size, data, usage); }
 
-    void set_index_data(GLenum mode, GLenum type, GLsizei count, const GLvoid * data, GLenum usage, int submesh_index = 0)
+    void set_index_data(GLenum mode, GLenum type, GLsizei count, const GLvoid * data, GLenum usage)
     {
-        size_t size = gl_size_bytes(type);
         drawMode = mode;
         indexType = type;
-
-        submesh & idx = indexBuffers[submesh_index];
-        idx.count = count;
-        idx.indexBuffer.set_buffer_data(size * count, data, usage);
+        indexCount = count;
+        indexBuffer.set_buffer_data(gl_size_bytes(type) * count, data, usage);
+        glVertexArrayElementBuffer(vao, indexBuffer);
     }
 
-    gl_buffer & get_index_data_buffer(int submesh_index = 0) { return indexBuffers[0].indexBuffer; };
+    gl_buffer & get_index_data_buffer() { return indexBuffer; };
 
+    // Binding index = attribute index: each attribute carries its own buffer, offset and stride (the core form of the EXT-DSA call).
+    // A core stride of 0 repeats one element for every vertex rather than meaning "tightly packed", so stride must be explicit.
     void set_attribute(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid * offset)
     {
-        glEnableVertexArrayAttribEXT(vao, index);
-        glVertexArrayVertexAttribOffsetEXT(vao, vertexBuffer, index, size, type, normalized, stride, (GLintptr)offset);
+        assert(stride > 0);
+        glVertexArrayVertexBuffer(vao, index, vertexBuffer, (GLintptr)offset, stride);
+        glVertexArrayAttribFormat(vao, index, size, type, normalized, 0);
+        glVertexArrayAttribBinding(vao, index, index);
+        glEnableVertexArrayAttrib(vao, index);
         vertexStride = stride;
     }
 
     void set_instance_attribute(GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const GLvoid * offset)
     {
-        glEnableVertexArrayAttribEXT(vao, index);
-        glVertexArrayVertexAttribOffsetEXT(vao, instanceBuffer, index, size, type, normalized, stride, (GLintptr)offset);
-        glVertexArrayVertexAttribDivisorEXT(vao, index, 1);
+        assert(stride > 0);
+        glVertexArrayVertexBuffer(vao, index, instanceBuffer, (GLintptr)offset, stride);
+        glVertexArrayAttribFormat(vao, index, size, type, normalized, 0);
+        glVertexArrayAttribBinding(vao, index, index);
+        glVertexArrayBindingDivisor(vao, index, 1);
+        glEnableVertexArrayAttrib(vao, index);
         instanceStride = stride;
     }
 
@@ -718,9 +719,8 @@ public:
     template<class V>void set_attribute(GLuint index, float V::*field) { set_attribute(index, 1, GL_FLOAT, GL_FALSE, sizeof(V), &(((V*)0)->*field)); }
     template<class V, int N> void set_attribute(GLuint index, linalg::vec<float, N> V::*field) { set_attribute(index, N, GL_FLOAT, GL_FALSE, sizeof(V), &(((V*)0)->*field)); }
 
-    template<class T> void set_elements(GLsizei count, const linalg::vec<T, 2> * elements, GLenum usage) { set_indices(GL_LINES, count * 2, &elements->x, GL_STATIC_DRAW); }
-    template<class T> void set_elements(GLsizei count, const linalg::vec<T, 3> * elements, GLenum usage) { set_indices(GL_TRIANGLES, count * 3, &elements->x, GL_STATIC_DRAW); }
-    template<class T> void set_elements(GLsizei count, const linalg::vec<T, 4> * elements, GLenum usage) { set_indices(GL_QUADS, count * 4, &elements->x, GL_STATIC_DRAW); }
+    template<class T> void set_elements(GLsizei count, const linalg::vec<T, 2> * elements, GLenum usage) { set_indices(GL_LINES, count * 2, &elements->x, usage); }
+    template<class T> void set_elements(GLsizei count, const linalg::vec<T, 3> * elements, GLenum usage) { set_indices(GL_TRIANGLES, count * 3, &elements->x, usage); }
     template<class T> void set_elements(const std::vector<T> & elements, GLenum usage) { set_elements((GLsizei)elements.size(), elements.data(), usage); }
 
     template<class T, int N> void set_elements(const T(&elements)[N], GLenum usage) { set_elements(N, elements, usage); }
