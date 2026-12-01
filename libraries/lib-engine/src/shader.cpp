@@ -48,6 +48,7 @@ gl_shader gl_shader_asset::compile(const std::vector<std::string> & defines)
         program = gl_shader(vertex.text, fragment.text, geometry.text);
     }
     for (const std::string & file : files) if (stamps.find(file) == stamps.end()) stamps[file] = shader_file_stamp(file);
+    check_sampler_budget(program.handle(), name + " [" + joined_defines(defines) + "]");
     return program;
 }
 

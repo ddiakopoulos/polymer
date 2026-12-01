@@ -1,0 +1,146 @@
+#pragma once
+
+#ifndef polymer_renderer_core_hpp
+#define polymer_renderer_core_hpp
+
+#include "polymer-core/util/simple-timer.hpp"
+
+#include "polymer-gfx-gl/gl-api.hpp"
+#include "polymer-gfx-gl/gl-gpu-timestamps.hpp"
+#include "polymer-gfx-gl/gl-render-state.hpp"
+#include "polymer-gfx-gl/gl-render-target.hpp"
+
+#include "polymer-engine/renderer/render-frame.hpp"
+#include "polymer-engine/renderer/renderer-uniforms.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+// The renderer core (RENDERER_REVIEW.md §5.2-5.5), in parity mode: it reads the old UBO layout and shaders of
+// pbr_renderer (renderer-pbr.hpp) and reproduces its frame. Asset-free, like render-frame.hpp: it never includes
+// object.hpp, ecs/, asset/, material.hpp, shader*.hpp or logging.
+// - One renderer per GL context: its framebuffers and VAOs belong to the context it first rendered in.
+// - GL state: render() snapshots the caller's state on entry and restores it on exit (gl_state_snapshot, §5.4), then
+//   binds sampler 0 on units 0-22. Textures on units 1-22 and UBO bindings 0-2 are clobbered. Inside, every pass sets
+//   all the state it reads; GL_FRAMEBUFFER_SRGB is never touched.
+// - Texture units: materials 0-15; frame 16 shadow array, 17 shadow array (raw depth at S13), 18 irradiance,
+//   19 radiance, 20 DFG LUT, 21 scene colour, 22 scene depth, with 1x1 dummies (depth dummies hold 1.0).
+// - Lights: at most 4 directional and 4 point lights; shadow_light in [-1, directional.size()), so a frame without a
+//   directional light sets -1. Only directional[0] lights the scene until the bindings conversion (S12).
+// - Targets are lazy, at render_size(): MSAA only when samples > 1, the resolve target always, the interim post target
+//   only with the tonemap pass on, the scene-colour copy on demand at 1 sample, the shadow array on the first shadowed
+//   frame. Outputs are valid until the next render() or release_targets().
+// - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
+//   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
+// - polymer::next holds the core's final names until the old renderer is deleted (S15).
+
+namespace polymer
+{
+    namespace next
+    {
+        struct shadow_settings
+        {
+            bool enabled = false;
+            uint32_t resolution = 2048;
+            float split_lambda = 0.095f;
+        };
+
+        // Interim, until PC7's display transform: post_tonemap_frag's operators (0 none, 1 Reinhard, 2 ACES Narkowicz)
+        struct tonemap_pass_settings
+        {
+            bool enabled = true;
+            float exposure = 1.f;
+            float gamma = 2.2f;
+            int32_t mode = 2;
+        };
+
+        struct renderer_settings
+        {
+            uint32_t msaa_samples = 4;
+            uint32_t supersample = 1;
+            shadow_settings shadow;
+            tonemap_pass_settings tonemap;
+        };
+
+        struct frame_outputs
+        {
+            GLuint hdr = 0;                 // RGBA16F
+            GLuint depth = 0;               // D32F
+            GLuint display = 0;             // the interim RGBA32F post texture, gamma-encoded; 0 with the tonemap pass off
+            int2 render_size = {0, 0};
+            float gpu_ms = 0.f;             // 0 until the first timestamp result arrives
+            float cpu_ms = 0.f;
+        };
+
+        struct draw_record
+        {
+            render_queue queue = render_queue::opaque;
+            int32_t sort_key = 0;
+            uint32_t index = 0;             // into frame.items, or frame.custom when custom
+            bool custom = false;
+        };
+
+        // Stable order on (queue, sort_key): items before custom draws on ties, then submission order
+        inline std::vector<draw_record> make_draw_order(const frame_input & frame)
+        {
+            std::vector<draw_record> order;
+            order.reserve(frame.items.size() + frame.custom.size());
+            for (size_t i = 0; i < frame.items.size(); ++i)
+            {
+                order.push_back({frame.items[i].material.get().queue, frame.items[i].sort_key, static_cast<uint32_t>(i), false});
+            }
+            for (size_t i = 0; i < frame.custom.size(); ++i)
+            {
+                order.push_back({frame.custom[i].queue, frame.custom[i].sort_key, static_cast<uint32_t>(i), true});
+            }
+            std::stable_sort(order.begin(), order.end(), [](const draw_record & a, const draw_record & b)
+            {
+                if (a.queue != b.queue) return a.queue < b.queue;
+                return a.sort_key < b.sort_key;
+            });
+            return order;
+        }
+
+        class pbr_renderer
+        {
+            std::string asset_dir;
+
+            // Invariant: initialized <=> the programs, LUT, dummies and UBOs below exist
+            bool initialized = false;
+            gl_shader shadow_program;
+            gl_shader tonemap_program;
+            gl_mesh post_quad;              // interim, for parity: PC7 replaces it with draw_fullscreen_triangle
+            gl_texture_2d dfg_lut;
+            gl_texture_2d_array dummy_shadow;
+            gl_texture_cube dummy_cube;
+            gl_texture_2d dummy_color;
+            gl_texture_2d dummy_depth;
+            gl_buffer scene_ubo;            // the old layout: uniforms::per_scene, per_view and per_object
+            gl_buffer view_ubo;
+            gl_buffer object_ubo;
+            std::unique_ptr<gl_gpu_timestamps> gpu_timer;
+
+            gl_render_target msaa;
+            gl_render_target resolve;
+            gl_render_target post;
+            gl_render_target scene_copy;
+            gl_texture_2d_array shadow_array;
+            gl_framebuffer shadow_framebuffer;
+
+            void initialize();
+            void ensure_shadow_array(uint32_t resolution);
+
+        public:
+
+            explicit pbr_renderer(const std::string & polymer_asset_dir);   // makes no GL calls
+            frame_outputs render(const frame_input & frame, const renderer_settings & settings, const output_target & out);
+            int2 render_size(const renderer_settings & settings, const output_target & out) const;   // int2(out.rect.z, out.rect.w) * supersample
+            void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies and UBOs stay
+        };
+    }
+}
+
+#endif // end polymer_renderer_core_hpp

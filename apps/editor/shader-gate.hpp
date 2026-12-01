@@ -11,6 +11,8 @@
 #include "polymer-engine/scene.hpp"
 #include "polymer-core/util/file-io.hpp"
 
+#include "renderer-gate.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
@@ -23,7 +25,8 @@
 // registered every shader: the assembler's rules on fixture files, then the default variant of every registered
 // program and every material variant (the define sets of material.cpp's resolve_variants). Prints one line per
 // failure and `[shader-gate] N passed, M failed`; true when nothing failed. Before it, the editor's main prints
-// shader_gate_json_lines for each tracked scene (print-only, outside the tally).
+// shader_gate_json_lines for each tracked scene (print-only, outside the tally). The renderer gate (renderer-gate.hpp)
+// runs last, prints its own `[shader-gate] renderer: R passed, F failed` and is counted in N and M.
 
 struct shader_gate_tally
 {
@@ -180,6 +183,12 @@ inline bool run_shader_gate(const std::filesystem::path & fixture_dir)
     shader_gate_variants(tally, "pbr-forward-lighting", {"ENABLE_SHADOWS", "TWO_CASCADES", "USE_PCF_3X3", "USE_IMAGE_BASED_LIGHTING"},
                          {"HAS_ALBEDO_MAP", "HAS_ROUGHNESS_MAP", "HAS_METALNESS_MAP", "HAS_NORMAL_MAP", "HAS_OCCLUSION_MAP", "HAS_EMISSIVE_MAP"});
     shader_gate_variants(tally, "bubble-forward-lighting", {"USE_IMAGE_BASED_LIGHTING", "USE_SCREEN_SPACE_REFRACTION"}, {"HAS_NORMAL_MAP", "HAS_THICKNESS_MAP"});
+
+    gfx_gate_tally renderer;
+    run_renderer_gate(renderer, polymer::global_asset_dir::get()->get_asset_dir());
+    std::printf("[shader-gate] renderer: %u passed, %u failed\n", renderer.passed, renderer.failed);
+    tally.passed += renderer.passed;
+    tally.failed += renderer.failed;
 
     std::printf("[shader-gate] %u passed, %u failed\n", tally.passed, tally.failed);
     std::fflush(stdout);

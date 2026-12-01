@@ -486,6 +486,64 @@ public:
     void unbind() { enabled = false; glUseProgram(0); }
 };
 
+inline bool is_gl_sampler_type(GLenum type)
+{
+    switch (type)
+    {
+        case GL_SAMPLER_1D: case GL_SAMPLER_2D: case GL_SAMPLER_3D: case GL_SAMPLER_CUBE:
+        case GL_SAMPLER_1D_SHADOW: case GL_SAMPLER_2D_SHADOW: case GL_SAMPLER_1D_ARRAY: case GL_SAMPLER_2D_ARRAY:
+        case GL_SAMPLER_1D_ARRAY_SHADOW: case GL_SAMPLER_2D_ARRAY_SHADOW: case GL_SAMPLER_2D_MULTISAMPLE: case GL_SAMPLER_2D_MULTISAMPLE_ARRAY:
+        case GL_SAMPLER_CUBE_SHADOW: case GL_SAMPLER_BUFFER: case GL_SAMPLER_2D_RECT: case GL_SAMPLER_2D_RECT_SHADOW:
+        case GL_SAMPLER_CUBE_MAP_ARRAY: case GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW:
+        case GL_INT_SAMPLER_1D: case GL_INT_SAMPLER_2D: case GL_INT_SAMPLER_3D: case GL_INT_SAMPLER_CUBE:
+        case GL_INT_SAMPLER_1D_ARRAY: case GL_INT_SAMPLER_2D_ARRAY: case GL_INT_SAMPLER_2D_MULTISAMPLE: case GL_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
+        case GL_INT_SAMPLER_BUFFER: case GL_INT_SAMPLER_2D_RECT: case GL_INT_SAMPLER_CUBE_MAP_ARRAY:
+        case GL_UNSIGNED_INT_SAMPLER_1D: case GL_UNSIGNED_INT_SAMPLER_2D: case GL_UNSIGNED_INT_SAMPLER_3D: case GL_UNSIGNED_INT_SAMPLER_CUBE:
+        case GL_UNSIGNED_INT_SAMPLER_1D_ARRAY: case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY: case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE: case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
+        case GL_UNSIGNED_INT_SAMPLER_BUFFER: case GL_UNSIGNED_INT_SAMPLER_2D_RECT: case GL_UNSIGNED_INT_SAMPLER_CUBE_MAP_ARRAY:
+            return true;
+        default: return false;
+    }
+}
+
+// The renderer core's texture-unit contract for a linked program: every active sampler uniform (an array counts its size)
+// is counted by the unit it holds, which right after linking is its layout binding or 0. Units 16-22 belong to the
+// frame; any other unit is a material unit. Throws std::runtime_error, naming `label`, when more than 16 material samplers
+// are active, a unit is at or past GL_MAX_TEXTURE_IMAGE_UNITS, or the total exceeds GL_MAX_TEXTURE_IMAGE_UNITS.
+inline void check_sampler_budget(GLuint program, const std::string & label)
+{
+    GLint max_units = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &max_units);
+    GLint count = 0, max_length = 0;
+    glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &count);
+    glGetProgramiv(program, GL_ACTIVE_UNIFORM_MAX_LENGTH, &max_length);
+
+    uint32_t material = 0, total = 0;
+    std::vector<GLchar> buffer(static_cast<size_t>(std::max(max_length, 1)));
+    for (GLuint i = 0; i < static_cast<GLuint>(count); ++i)
+    {
+        GLsizei length = 0;
+        GLint size = 0;
+        GLenum type = 0;
+        glGetActiveUniform(program, i, static_cast<GLsizei>(buffer.size()), &length, &size, &type, buffer.data());
+        if (!is_gl_sampler_type(type)) continue;
+
+        std::string base(buffer.data(), static_cast<size_t>(length));
+        if (size > 1 && base.size() > 3 && base.compare(base.size() - 3, 3, "[0]") == 0) base.resize(base.size() - 3);
+        for (GLint k = 0; k < size; ++k)
+        {
+            const std::string element = size > 1 ? base + "[" + std::to_string(k) + "]" : base;
+            GLint unit = 0;
+            glGetUniformiv(program, glGetUniformLocation(program, element.c_str()), &unit);
+            if (unit < 0 || unit >= max_units) throw std::runtime_error("sampler budget: " + label + ": " + element + " is on unit " + std::to_string(unit) + ", GL_MAX_TEXTURE_IMAGE_UNITS is " + std::to_string(max_units));
+            if (unit < 16 || unit > 22) ++material;
+            ++total;
+        }
+    }
+    if (material > 16) throw std::runtime_error("sampler budget: " + label + ": " + std::to_string(material) + " material samplers, at most 16 (units 0-15)");
+    if (total > static_cast<uint32_t>(max_units)) throw std::runtime_error("sampler budget: " + label + ": " + std::to_string(total) + " samplers, GL_MAX_TEXTURE_IMAGE_UNITS is " + std::to_string(max_units));
+}
+
 
 class gl_shader_compute
 {
@@ -689,7 +747,8 @@ public:
     }
 
     bool has_data() const { return vertexBuffer.size > 0; }
-    
+    GLenum get_draw_mode() const { return drawMode; }
+
     void draw_elements(int instances = 0)
     {
         if (vertexBuffer.size)
