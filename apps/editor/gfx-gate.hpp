@@ -7,6 +7,7 @@
 #include "polymer-gfx-gl/gl-render-target.hpp"
 #include "polymer-gfx-gl/gl-render-state.hpp"
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -554,6 +555,236 @@ inline void gfx_gate_raster_state(gfx_gate_tally & tally)
     }
 }
 
+// The §5.4 state the gate sets with raw GL calls and reads back with raw glGet* calls. The gate keeps GL_TEXTURE5 active
+// throughout, so a snapshot that read or bound the active unit instead of unit 0 would show.
+struct gfx_gate_snapshot_state
+{
+    GLint draw_framebuffer = 0;
+    GLint read_framebuffer = 0;
+    std::array<GLint, 4> viewport = {0, 0, 0, 0};
+    std::array<GLint, 4> scissor_box = {0, 0, 0, 0};
+    bool scissor_test = false;
+    bool depth_test = false;
+    GLint depth_func = GL_LESS;
+    bool depth_write = true;
+    bool blend = false;
+    std::array<GLint, 4> blend_func = {GL_ONE, GL_ZERO, GL_ONE, GL_ZERO};    // src rgb, dst rgb, src alpha, dst alpha
+    std::array<GLint, 2> blend_equation = {GL_FUNC_ADD, GL_FUNC_ADD};       // rgb, alpha
+    bool cull = false;
+    GLint cull_face = GL_BACK;
+    GLint front_face = GL_CCW;
+    GLint polygon_mode = GL_FILL;
+    bool offset_fill = false;
+    bool offset_line = false;
+    float factor = 0.0f;
+    float units = 0.0f;
+    float line_width = 1.0f;
+    bool framebuffer_srgb = false;
+    bool multisample = true;
+    bool program_point_size = false;
+    bool stencil_test = false;
+    std::array<GLboolean, 4> color_mask = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLint program = 0;
+    GLint vertex_array = 0;
+    GLint pack_buffer = 0;
+    GLint unit0_texture = 0;
+};
+
+inline void gfx_gate_set_snapshot_state(const gfx_gate_snapshot_state & s)
+{
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s.draw_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, s.read_framebuffer);
+    glViewport(s.viewport[0], s.viewport[1], s.viewport[2], s.viewport[3]);
+    glScissor(s.scissor_box[0], s.scissor_box[1], s.scissor_box[2], s.scissor_box[3]);
+    gfx_gate_set_capability(GL_SCISSOR_TEST, s.scissor_test);
+    gfx_gate_set_capability(GL_DEPTH_TEST, s.depth_test);
+    glDepthFunc(s.depth_func);
+    glDepthMask(s.depth_write ? GL_TRUE : GL_FALSE);
+    gfx_gate_set_capability(GL_BLEND, s.blend);
+    glBlendFuncSeparate(s.blend_func[0], s.blend_func[1], s.blend_func[2], s.blend_func[3]);
+    glBlendEquationSeparate(s.blend_equation[0], s.blend_equation[1]);
+    gfx_gate_set_capability(GL_CULL_FACE, s.cull);
+    glCullFace(s.cull_face);
+    glFrontFace(s.front_face);
+    glPolygonMode(GL_FRONT_AND_BACK, s.polygon_mode);
+    gfx_gate_set_capability(GL_POLYGON_OFFSET_FILL, s.offset_fill);
+    gfx_gate_set_capability(GL_POLYGON_OFFSET_LINE, s.offset_line);
+    glPolygonOffset(s.factor, s.units);
+    glLineWidth(s.line_width);
+    gfx_gate_set_capability(GL_FRAMEBUFFER_SRGB, s.framebuffer_srgb);
+    gfx_gate_set_capability(GL_MULTISAMPLE, s.multisample);
+    gfx_gate_set_capability(GL_PROGRAM_POINT_SIZE, s.program_point_size);
+    gfx_gate_set_capability(GL_STENCIL_TEST, s.stencil_test);
+    glColorMask(s.color_mask[0], s.color_mask[1], s.color_mask[2], s.color_mask[3]);
+    glUseProgram(s.program);
+    glBindVertexArray(s.vertex_array);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, s.pack_buffer);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s.unit0_texture);
+    glActiveTexture(GL_TEXTURE5);
+}
+
+// GL_ACTIVE_TEXTURE first (still GL_TEXTURE5), then every field; unit 0 is read through the selector, which is left at 5
+inline void gfx_gate_snapshot_matches(gfx_gate_tally & tally, const std::string & name, const gfx_gate_snapshot_state & e)
+{
+    gfx_gate_check(tally, gfx_gate_integer(GL_ACTIVE_TEXTURE) == GL_TEXTURE5, name + ": GL_ACTIVE_TEXTURE still GL_TEXTURE5");
+
+    std::array<GLint, 4> viewport = {0, 0, 0, 0};
+    std::array<GLint, 4> scissor_box = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, viewport.data());
+    glGetIntegerv(GL_SCISSOR_BOX, scissor_box.data());
+    GLboolean depth_write = GL_FALSE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_write);
+    GLint polygon_mode[2] = {0, 0};
+    glGetIntegerv(GL_POLYGON_MODE, polygon_mode);
+    std::array<GLboolean, 4> color_mask = {GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE};
+    glGetBooleanv(GL_COLOR_WRITEMASK, color_mask.data());
+    const std::array<GLint, 4> blend_func = {gfx_gate_integer(GL_BLEND_SRC_RGB), gfx_gate_integer(GL_BLEND_DST_RGB), gfx_gate_integer(GL_BLEND_SRC_ALPHA), gfx_gate_integer(GL_BLEND_DST_ALPHA)};
+    const std::array<GLint, 2> blend_equation = {gfx_gate_integer(GL_BLEND_EQUATION_RGB), gfx_gate_integer(GL_BLEND_EQUATION_ALPHA)};
+    glActiveTexture(GL_TEXTURE0);
+    const GLint unit0_texture = gfx_gate_integer(GL_TEXTURE_BINDING_2D);
+    glActiveTexture(GL_TEXTURE5);
+
+    gfx_gate_check(tally, gfx_gate_integer(GL_DRAW_FRAMEBUFFER_BINDING) == e.draw_framebuffer, name + ": GL_DRAW_FRAMEBUFFER_BINDING");
+    gfx_gate_check(tally, gfx_gate_integer(GL_READ_FRAMEBUFFER_BINDING) == e.read_framebuffer, name + ": GL_READ_FRAMEBUFFER_BINDING");
+    gfx_gate_check(tally, viewport == e.viewport, name + ": GL_VIEWPORT");
+    gfx_gate_check(tally, scissor_box == e.scissor_box, name + ": GL_SCISSOR_BOX");
+    gfx_gate_check(tally, (glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE) == e.scissor_test, name + ": GL_SCISSOR_TEST");
+    gfx_gate_check(tally, (glIsEnabled(GL_DEPTH_TEST) == GL_TRUE) == e.depth_test, name + ": GL_DEPTH_TEST");
+    gfx_gate_check(tally, gfx_gate_integer(GL_DEPTH_FUNC) == e.depth_func, name + ": GL_DEPTH_FUNC");
+    gfx_gate_check(tally, (depth_write == GL_TRUE) == e.depth_write, name + ": GL_DEPTH_WRITEMASK");
+    gfx_gate_check(tally, (glIsEnabled(GL_BLEND) == GL_TRUE) == e.blend, name + ": GL_BLEND");
+    gfx_gate_check(tally, blend_func == e.blend_func, name + ": blend func separate");
+    gfx_gate_check(tally, blend_equation == e.blend_equation, name + ": blend equation separate");
+    gfx_gate_check(tally, (glIsEnabled(GL_CULL_FACE) == GL_TRUE) == e.cull, name + ": GL_CULL_FACE");
+    gfx_gate_check(tally, gfx_gate_integer(GL_CULL_FACE_MODE) == e.cull_face, name + ": GL_CULL_FACE_MODE");
+    gfx_gate_check(tally, gfx_gate_integer(GL_FRONT_FACE) == e.front_face, name + ": GL_FRONT_FACE");
+    gfx_gate_check(tally, polygon_mode[0] == e.polygon_mode, name + ": GL_POLYGON_MODE");
+    gfx_gate_check(tally, (glIsEnabled(GL_POLYGON_OFFSET_FILL) == GL_TRUE) == e.offset_fill, name + ": GL_POLYGON_OFFSET_FILL");
+    gfx_gate_check(tally, (glIsEnabled(GL_POLYGON_OFFSET_LINE) == GL_TRUE) == e.offset_line, name + ": GL_POLYGON_OFFSET_LINE");
+    gfx_gate_check(tally, gfx_gate_float(GL_POLYGON_OFFSET_FACTOR) == e.factor && gfx_gate_float(GL_POLYGON_OFFSET_UNITS) == e.units, name + ": polygon offset factor and units");
+    gfx_gate_check(tally, gfx_gate_float(GL_LINE_WIDTH) == e.line_width, name + ": GL_LINE_WIDTH");
+    gfx_gate_check(tally, (glIsEnabled(GL_FRAMEBUFFER_SRGB) == GL_TRUE) == e.framebuffer_srgb, name + ": GL_FRAMEBUFFER_SRGB");
+    gfx_gate_check(tally, (glIsEnabled(GL_MULTISAMPLE) == GL_TRUE) == e.multisample, name + ": GL_MULTISAMPLE");
+    gfx_gate_check(tally, (glIsEnabled(GL_PROGRAM_POINT_SIZE) == GL_TRUE) == e.program_point_size, name + ": GL_PROGRAM_POINT_SIZE");
+    gfx_gate_check(tally, (glIsEnabled(GL_STENCIL_TEST) == GL_TRUE) == e.stencil_test, name + ": GL_STENCIL_TEST");
+    gfx_gate_check(tally, color_mask == e.color_mask, name + ": GL_COLOR_WRITEMASK");
+    gfx_gate_check(tally, gfx_gate_integer(GL_CURRENT_PROGRAM) == e.program, name + ": GL_CURRENT_PROGRAM");
+    gfx_gate_check(tally, gfx_gate_integer(GL_VERTEX_ARRAY_BINDING) == e.vertex_array, name + ": GL_VERTEX_ARRAY_BINDING");
+    gfx_gate_check(tally, gfx_gate_integer(GL_PIXEL_PACK_BUFFER_BINDING) == e.pack_buffer, name + ": GL_PIXEL_PACK_BUFFER_BINDING");
+    gfx_gate_check(tally, unit0_texture == e.unit0_texture, name + ": unit 0 GL_TEXTURE_BINDING_2D");
+}
+
+// capture_gl_state / restore_gl_state between two states that differ in every §5.4 field (PC4's adversarial entry state)
+inline void gfx_gate_state_snapshot(gfx_gate_tally & tally)
+{
+    const std::string vertex = R"(#version 450
+void main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); }
+)";
+    const std::string fragment = R"(#version 450
+layout(location = 0) out vec4 f_color;
+void main() { f_color = vec4(1.0); }
+)";
+    try
+    {
+        gl_shader shader(vertex, fragment);
+        GLuint framebuffers[2] = {0, 0};
+        glCreateFramebuffers(2, framebuffers);
+        GLuint vertex_array = 0;
+        glCreateVertexArrays(1, &vertex_array);
+        GLuint pack_buffer = 0;
+        glCreateBuffers(1, &pack_buffer);
+        GLuint texture = 0;
+        glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+        GLuint sampler = 0;
+        glCreateSamplers(1, &sampler);
+
+        gfx_gate_snapshot_state a;
+        a.draw_framebuffer = framebuffers[0];
+        a.read_framebuffer = framebuffers[1];
+        a.viewport = {3, 5, 17, 19};
+        a.scissor_box = {1, 2, 7, 9};
+        a.scissor_test = true;
+        a.depth_test = true;
+        a.depth_func = GL_GEQUAL;
+        a.depth_write = false;
+        a.blend = true;
+        a.blend_func = {GL_SRC_COLOR, GL_DST_COLOR, GL_ONE, GL_ZERO};
+        a.blend_equation = {GL_FUNC_SUBTRACT, GL_MAX};
+        a.cull = true;
+        a.cull_face = GL_FRONT;
+        a.front_face = GL_CW;
+        a.polygon_mode = GL_LINE;
+        a.offset_fill = true;
+        a.offset_line = true;
+        a.factor = 1.5f;
+        a.units = 2.5f;
+        a.line_width = 3.0f;
+        a.framebuffer_srgb = true;
+        a.multisample = false;
+        a.program_point_size = true;
+        a.stencil_test = true;
+        a.color_mask = {GL_TRUE, GL_FALSE, GL_TRUE, GL_FALSE};
+        a.program = shader.handle();
+        a.vertex_array = vertex_array;
+        a.pack_buffer = pack_buffer;
+        a.unit0_texture = texture;
+
+        gfx_gate_snapshot_state b;
+        b.viewport = {2, 4, 23, 29};
+        b.scissor_box = {6, 8, 11, 13};
+        b.depth_func = GL_NOTEQUAL;
+        b.blend_func = {GL_ONE_MINUS_SRC_COLOR, GL_ONE_MINUS_DST_COLOR, GL_SRC_ALPHA, GL_CONSTANT_COLOR};
+        b.blend_equation = {GL_MIN, GL_FUNC_REVERSE_SUBTRACT};
+        b.cull_face = GL_BACK;
+        b.front_face = GL_CCW;
+        b.factor = -0.5f;
+        b.units = 4.0f;
+        b.line_width = 2.0f;
+        b.color_mask = {GL_FALSE, GL_TRUE, GL_FALSE, GL_TRUE};
+
+        gfx_gate_set_snapshot_state(a);
+        const polymer::gl_state_snapshot entry_a = polymer::capture_gl_state();
+        gfx_gate_snapshot_matches(tally, "snapshot capture A changes nothing", a);
+
+        gfx_gate_set_snapshot_state(b);
+        const GLuint sampled_units[5] = {0, 1, 16, 22, 23};
+        for (GLuint unit : sampled_units) glBindSampler(unit, sampler);
+        polymer::restore_gl_state(entry_a, 23);
+        gfx_gate_snapshot_matches(tally, "snapshot restore A over B", a);
+        bool samplers_zero = true;
+        for (GLuint unit = 0; unit < 23; ++unit)
+        {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            if (gfx_gate_integer(GL_SAMPLER_BINDING) != 0) samplers_zero = false;
+        }
+        glActiveTexture(GL_TEXTURE0 + 23);
+        const GLint sampler_23 = gfx_gate_integer(GL_SAMPLER_BINDING);
+        glActiveTexture(GL_TEXTURE5);
+        gfx_gate_check(tally, samplers_zero, "snapshot restore A over B: sampler 0 on units 0..22");
+        gfx_gate_check(tally, sampler_23 == static_cast<GLint>(sampler), "snapshot restore A over B: unit 23 keeps its sampler");
+
+        gfx_gate_set_snapshot_state(b);
+        const polymer::gl_state_snapshot entry_b = polymer::capture_gl_state();
+        gfx_gate_set_snapshot_state(a);
+        polymer::restore_gl_state(entry_b, 23);
+        gfx_gate_snapshot_matches(tally, "snapshot restore B over A", b);
+
+        gfx_gate_set_snapshot_state(gfx_gate_snapshot_state());
+        glBindSampler(23, 0);
+        glActiveTexture(GL_TEXTURE0);
+        glDeleteSamplers(1, &sampler);
+        glDeleteTextures(1, &texture);
+        glDeleteBuffers(1, &pack_buffer);
+        glDeleteVertexArrays(1, &vertex_array);
+        glDeleteFramebuffers(2, framebuffers);
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("state snapshot: ") + e.what());
+    }
+}
+
 inline bool run_gfx_gate()
 {
     gfx_gate_tally tally;
@@ -562,6 +793,7 @@ inline bool run_gfx_gate()
     gfx_gate_render_targets(tally);
     gfx_gate_fullscreen_triangle(tally);
     gfx_gate_raster_state(tally);
+    gfx_gate_state_snapshot(tally);
     std::printf("[gfx-gate] %u passed, %u failed\n", tally.passed, tally.failed);
     std::fflush(stdout);
     return tally.failed == 0;
