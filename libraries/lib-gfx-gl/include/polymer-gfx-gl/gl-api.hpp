@@ -311,48 +311,66 @@ public:
     gl_shader(const GLuint type, const std::string & src)
     {
         program = glCreateProgram();
-
-        ::compile_shader(program, type, src.c_str());
-        glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_TRUE);
-
-        glLinkProgram(program);
-
-        GLint status, length;
-        glGetProgramiv(program, GL_LINK_STATUS, &status);
-
-        if (status == GL_FALSE)
+        try   // a throwing constructor runs no destructor: release the program here
         {
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
-            std::vector<GLchar> buffer(length);
-            glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
-            std::cerr << "GL Link Error: " << buffer.data() << std::endl;
-            throw std::runtime_error("GLSL Link Failure");
+
+            ::compile_shader(program, type, src.c_str());
+            glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_TRUE);
+
+            glLinkProgram(program);
+
+            GLint status, length;
+            glGetProgramiv(program, GL_LINK_STATUS, &status);
+
+            if (status == GL_FALSE)
+            {
+                glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+                std::vector<GLchar> buffer(length);
+                glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
+                std::cerr << "GL Link Error: " << buffer.data() << std::endl;
+                throw std::runtime_error("GLSL Link Failure");
+            }
+        }
+        catch (...)
+        {
+            glDeleteProgram(program);
+            program = 0;
+            throw;
         }
     }
 
     gl_shader(const std::string & vert, const std::string & frag, const std::string & geom = "")
     {
         program = glCreateProgram();
-
-        glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_FALSE);
-
-        ::compile_shader(program, GL_VERTEX_SHADER, vert.c_str());
-        ::compile_shader(program, GL_FRAGMENT_SHADER, frag.c_str());
-
-        if (geom.length() != 0) ::compile_shader(program, GL_GEOMETRY_SHADER, geom.c_str());
-
-        glLinkProgram(program);
-
-        GLint status, length;
-        glGetProgramiv(program, GL_LINK_STATUS, &status);
-
-        if (status == GL_FALSE)
+        try   // a throwing constructor runs no destructor: release the program here
         {
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
-            std::vector<GLchar> buffer(length);
-            glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
-            std::cerr << "GL Link Error: " << buffer.data() << std::endl;
-            throw std::runtime_error("GLSL Link Failure");
+
+            glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_FALSE);
+
+            ::compile_shader(program, GL_VERTEX_SHADER, vert.c_str());
+            ::compile_shader(program, GL_FRAGMENT_SHADER, frag.c_str());
+
+            if (geom.length() != 0) ::compile_shader(program, GL_GEOMETRY_SHADER, geom.c_str());
+
+            glLinkProgram(program);
+
+            GLint status, length;
+            glGetProgramiv(program, GL_LINK_STATUS, &status);
+
+            if (status == GL_FALSE)
+            {
+                glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+                std::vector<GLchar> buffer(length);
+                glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
+                std::cerr << "GL Link Error: " << buffer.data() << std::endl;
+                throw std::runtime_error("GLSL Link Failure");
+            }
+        }
+        catch (...)
+        {
+            glDeleteProgram(program);
+            program = 0;
+            throw;
         }
     }
 
@@ -435,23 +453,32 @@ public:
     gl_shader_compute(const std::string & compute)
     {
         program = glCreateProgram();
-
-        glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_FALSE);
-
-        ::compile_shader(program, GL_COMPUTE_SHADER, compute.c_str());
-
-        glLinkProgram(program);
-
-        GLint status, length;
-        glGetProgramiv(program, GL_LINK_STATUS, &status);
-
-        if (status == GL_FALSE)
+        try   // a throwing constructor runs no destructor: release the program here
         {
-            glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
-            std::vector<GLchar> buffer(length);
-            glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
-            std::cerr << "GL Link Error: " << buffer.data() << std::endl;
-            throw std::runtime_error("GLSL Link Failure");
+
+            glProgramParameteri(program, GL_PROGRAM_SEPARABLE, GL_FALSE);
+
+            ::compile_shader(program, GL_COMPUTE_SHADER, compute.c_str());
+
+            glLinkProgram(program);
+
+            GLint status, length;
+            glGetProgramiv(program, GL_LINK_STATUS, &status);
+
+            if (status == GL_FALSE)
+            {
+                glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+                std::vector<GLchar> buffer(length);
+                glGetProgramInfoLog(program, (GLsizei)buffer.size(), nullptr, buffer.data());
+                std::cerr << "GL Link Error: " << buffer.data() << std::endl;
+                throw std::runtime_error("GLSL Link Failure");
+            }
+        }
+        catch (...)
+        {
+            glDeleteProgram(program);
+            program = 0;
+            throw;
         }
     }
 
