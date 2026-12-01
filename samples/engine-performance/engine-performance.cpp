@@ -4,6 +4,8 @@
 
 #include "polymer-core/lib-polymer.hpp"
 #include "polymer-engine/lib-engine.hpp"
+#include "polymer-engine/scene-render.hpp"
+#include "polymer-engine/renderer/renderer-core.hpp"
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
 #include "polymer-app-base/camera-controllers.hpp"
@@ -45,8 +47,10 @@ struct sample_engine_performance final : public polymer_app
     gl_mesh boxDebugMesh;
 
     std::vector<entity> new_entities;
-    render_payload payload;
     scene scene;
+    next::pbr_renderer renderer{"../../assets"};
+    next::renderer_settings settings;   // defaults: shadows off
+    double elapsed_s = 0.0;
 
     sample_engine_performance();
     ~sample_engine_performance();
@@ -116,8 +120,6 @@ sample_engine_performance::sample_engine_performance() : polymer_app(1920, 1080,
 
     scene.get_graph().refresh();
 
-    payload.clear_color = float4(0.85f, 0.85f, 0.85f, 1.f);
-
     cam.look_at({ 0, 0, 2 }, { 0, 0.1f, 0 });
     flycam.set_camera(&cam);
 
@@ -162,6 +164,7 @@ void sample_engine_performance::on_update(const app_update_event & e)
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
     shaderMonitor->poll();
+    elapsed_s = e.elapsed_s;
 
     // NEW: Update all objects - calls on_update() on each enabled object
     scene.update(e.timestep_ms / 1000.0f);
@@ -176,7 +179,6 @@ void sample_engine_performance::on_draw()
 
     imgui->begin_frame();
 
-    const uint32_t viewIndex = 0;
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
     const float4x4 viewMatrix = cam.get_view_matrix();
     const float4x4 viewProjectionMatrix = projectionMatrix * viewMatrix;
@@ -185,48 +187,17 @@ void sample_engine_performance::on_draw()
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    payload.views.clear();
-    payload.views.emplace_back(view_data(viewIndex, cam.pose, projectionMatrix));
+    simple_cpu_timer t;
+    t.start();
+    const std::vector<entity> visible_entity_list = scene.get_collision_system()->get_visible_entities(camera_frustum);
+    t.stop();
 
-    payload.render_components.clear();
+    ImGui::Text("Frustum Cull Took %f ms", (float)t.elapsed_ms());
+    ImGui::Text("Visible Entities %i", visible_entity_list.size());
 
-    {
-        simple_cpu_timer t;
-        t.start();
-        const std::vector<entity> visible_entity_list = scene.get_collision_system()->get_visible_entities(camera_frustum);
-        t.stop();
-
-        ImGui::Text("Frustum Cull Took %f ms", (float)t.elapsed_ms());
-        ImGui::Text("Visible Entities %i", visible_entity_list.size());
-
-        auto assemble_render_component = [](base_object & t)
-        {
-            render_component r;
-            r.material          = t.get_component<material_component>();
-            r.mesh              = t.get_component<mesh_component>();
-            r.world_matrix      = t.get_component<transform_component>()->get_world_transform().matrix();
-            r.render_sort_order = 0;
-            return r;
-        };
-
-        // Render everything
-        for (auto & t : scene.get_graph().graph_objects)
-        { 
-            render_component r = assemble_render_component(t.second);
-            payload.render_components.emplace_back(r);
-        };
-
-        for (size_t i = 0; i < visible_entity_list.size(); ++i)
-        {
-            const entity e = visible_entity_list[i];
-            base_object & obj = scene.get_graph().get_object(e);
-            render_component r = assemble_render_component(obj);
-            payload.render_components.emplace_back(r);
-        }
-
-    }
-
-    scene.get_renderer()->render_frame(payload);
+    next::frame_input frame = gather_frame(scene, render_view_from_pose(cam.pose, projectionMatrix), visible_entity_list);
+    frame.time = static_cast<float>(elapsed_s);
+    const next::frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
 
     /*
     if (show_debug_view)
@@ -285,12 +256,12 @@ void sample_engine_performance::on_draw()
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 
-    fullscreen_surface->draw(scene.get_renderer()->get_color_texture(viewIndex));
+    fullscreen_surface->draw(outputs.display);
 
     ImGui::Text("%.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
     ImGui::Checkbox("Show Debug", &show_debug_view);
-    for (auto & t : scene.get_renderer()->cpuProfiler.get_data()) ImGui::Text("CPU: %s - %f", t.first.c_str(), t.second);
-    for (auto & t : scene.get_renderer()->gpuProfiler.get_data()) ImGui::Text("GPU: %s - %f", t.first.c_str(), t.second);
+    ImGui::Text("CPU: render - %f ms", outputs.cpu_ms);
+    ImGui::Text("GPU: render - %f ms", outputs.gpu_ms);
     imgui->end_frame();
 
     gl_check_error(__FILE__, __LINE__);
