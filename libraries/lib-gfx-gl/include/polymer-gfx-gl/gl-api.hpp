@@ -173,6 +173,22 @@ struct gl_texture_2d : public gl_texture_2d_object
     gl_texture_2d(GLuint id) : gl_texture_2d_object(id) { }
     gl_texture_2d(float width, float height) : width(width), height(height) {}
 
+    // Immutable storage only; sets no texture parameters (a new name has the GL defaults). Storage cannot be respecified:
+    // the same size, format and level count keep it (a per-frame re-upload), anything else replaces the GL object, so a
+    // new name must be re-attached to its framebuffers.
+    void allocate(GLsizei width, GLsizei height, GLenum sized_format, GLsizei levels)
+    {
+        const bool same_storage = storage_format == sized_format && storage_levels == levels &&
+                                  this->width == static_cast<float>(width) && this->height == static_cast<float>(height);
+        if (same_storage) return;
+        if (storage_format != 0) static_cast<gl_texture_2d_object &>(*this) = gl_texture_2d_object();
+        glTextureStorage2D(*this, levels, sized_format, width, height);
+        storage_format = sized_format;
+        storage_levels = levels;
+        this->width = static_cast<float>(width);
+        this->height = static_cast<float>(height);
+    }
+
     void setup(GLsizei width, GLsizei height, GLenum internal_fmt, GLenum format, GLenum type, const GLvoid * pixels, bool createMipmap = false)
     {
         // Convert unsized internal formats to sized formats for glTextureStorage2D
@@ -185,25 +201,13 @@ struct gl_texture_2d : public gl_texture_2d_object
 
         GLsizei levels = createMipmap ? static_cast<GLsizei>(std::floor(std::log2(std::max(width, height)))) + 1 : 1;
 
-        // Storage is immutable: the same size, format and level count reuse it (a per-frame
-        // re-upload); anything else replaces the GL object, since storage cannot be respecified.
-        const bool same_storage = storage_format == sized_fmt && storage_levels == levels &&
-                                  this->width == static_cast<float>(width) && this->height == static_cast<float>(height);
-        if (!same_storage)
-        {
-            if (storage_format != 0) static_cast<gl_texture_2d_object &>(*this) = gl_texture_2d_object();
-            glTextureStorage2D(*this, levels, sized_fmt, width, height);
-            storage_format = sized_fmt;
-            storage_levels = levels;
-        }
+        allocate(width, height, sized_fmt, levels);
         if (pixels) glTextureSubImage2D(*this, 0, 0, 0, width, height, format, type, pixels);
         glTextureParameteri(*this, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTextureParameteri(*this, GL_TEXTURE_MIN_FILTER, createMipmap ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
         glTextureParameteri(*this, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTextureParameteri(*this, GL_TEXTURE_WRAP_T, GL_REPEAT);
         if (createMipmap) glGenerateTextureMipmap(*this);
-        this->width = static_cast<float>(width);
-        this->height = static_cast<float>(height);
     }
 };
 
@@ -271,6 +275,68 @@ struct gl_texture_3d
         this->width = static_cast<float>(width);
         this->height = static_cast<float>(height);
         this->depth = static_cast<float>(depth);
+    }
+};
+
+// A 2D array texture over a raw name. No GL object exists until allocate(); handle != 0 <=> the fields describe its storage.
+struct gl_texture_2d_array
+{
+    GLuint handle{ 0 };
+    GLsizei width{ 0 }, height{ 0 }, layers{ 0 }, levels{ 0 };
+    GLenum storage_format{ 0 };
+    gl_texture_2d_array() = default;
+    ~gl_texture_2d_array() { if (handle) { glDeleteTextures(1, &handle); handle = 0; } }
+    gl_texture_2d_array(const gl_texture_2d_array &) = delete;
+    gl_texture_2d_array & operator=(const gl_texture_2d_array &) = delete;
+    gl_texture_2d_array(gl_texture_2d_array && r) : handle(r.handle), width(r.width), height(r.height), layers(r.layers), levels(r.levels), storage_format(r.storage_format) { r.handle = 0; }
+    gl_texture_2d_array & operator=(gl_texture_2d_array && r)
+    {
+        if (this != &r)
+        {
+            if (handle) glDeleteTextures(1, &handle);
+            handle = r.handle; width = r.width; height = r.height; layers = r.layers; levels = r.levels; storage_format = r.storage_format;
+            r.handle = 0;
+        }
+        return *this;
+    }
+    operator GLuint() const { return handle; }
+
+    // Immutable storage only, no texture parameters. The same arguments keep the storage; anything else deletes the
+    // name and creates a new one, which must be re-attached to its framebuffers.
+    void allocate(GLsizei width, GLsizei height, GLsizei layers, GLenum sized_format, GLsizei levels)
+    {
+        const bool same_storage = handle != 0 && storage_format == sized_format && this->levels == levels &&
+                                  this->width == width && this->height == height && this->layers == layers;
+        if (same_storage) return;
+        if (handle) glDeleteTextures(1, &handle);
+        glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &handle);
+        glTextureStorage3D(handle, levels, sized_format, width, height, layers);
+        this->width = width;
+        this->height = height;
+        this->layers = layers;
+        this->levels = levels;
+        storage_format = sized_format;
+    }
+};
+
+struct gl_sampler : public gl_sampler_object
+{
+    // wrap applies to S, T and R
+    void setup(GLenum min_filter, GLenum mag_filter, GLenum wrap)
+    {
+        glSamplerParameteri(*this, GL_TEXTURE_MIN_FILTER, min_filter);
+        glSamplerParameteri(*this, GL_TEXTURE_MAG_FILTER, mag_filter);
+        glSamplerParameteri(*this, GL_TEXTURE_WRAP_S, wrap);
+        glSamplerParameteri(*this, GL_TEXTURE_WRAP_T, wrap);
+        glSamplerParameteri(*this, GL_TEXTURE_WRAP_R, wrap);
+    }
+
+    void set_border_color(const linalg::aliases::float4 & color) { glSamplerParameterfv(*this, GL_TEXTURE_BORDER_COLOR, color.data()); }
+
+    void set_compare(GLenum func)
+    {
+        glSamplerParameteri(*this, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glSamplerParameteri(*this, GL_TEXTURE_COMPARE_FUNC, func);
     }
 };
 
@@ -532,6 +598,9 @@ public:
     void uniform(const std::string & name, const linalg::aliases::float2 & vec) const { glProgramUniform2fv(program, get_uniform_location(name), 1, &vec.x); }
     void uniform(const std::string & name, const linalg::aliases::float4 & vec) const { glProgramUniform4fv(program, get_uniform_location(name), 1, &vec.x); }
     void uniform(const std::string & name, const int elements, const std::vector<linalg::aliases::float4> & vec) const { glProgramUniform4fv(program, get_uniform_location(name), elements, &vec[0].x); }
+    void uniform(const std::string & name, const linalg::aliases::float3 & vec) const { glProgramUniform3fv(program, get_uniform_location(name), 1, vec.data()); }
+    void uniform(const std::string & name, const linalg::aliases::int2 & vec) const { glProgramUniform2iv(program, get_uniform_location(name), 1, vec.data()); }
+    void uniform(const std::string & name, const linalg::aliases::float4x4 & mat) const { glProgramUniformMatrix4fv(program, get_uniform_location(name), 1, GL_FALSE, mat.data()); }
 
     void texture(GLint loc, GLenum target, int unit, GLuint tex) const
     {
