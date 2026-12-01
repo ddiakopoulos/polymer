@@ -15,6 +15,7 @@
 //          4 = polymer-gfx-gl/gl-gpu-timestamps.hpp (nestable GL_TIMESTAMP scopes).
 //          5 = polymer-gfx-gl/gl-shader-assembly.hpp (per-stage include assembly); gl_shader_monitor polls on the
 //              caller's thread (poll(), default constructor) and a shader's first compile throws.
-#define POLYMER_API_VERSION 5
+//          6 = clients include assets/shaders/lib/tonemap.glsl and lib/hash.glsl (added by X1; first client: plotter sand_dunes).
+#define POLYMER_API_VERSION 6
 
 #endif // end polymer_api_version_hpp
