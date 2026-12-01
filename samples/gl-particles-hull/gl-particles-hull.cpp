@@ -242,9 +242,7 @@ void sample_gl_particle_hull::on_draw()
             convex_hull_model.vertices = vertices;
             convex_hull_model.faces = faces;
 
-            convex_hull_mesh.set_vertices(convex_hull_model.vertices, GL_STREAM_DRAW);
-            convex_hull_mesh.set_attribute(0, 3, GL_FLOAT, GL_FALSE, sizeof(float3), ((float*)0) + 0);
-            convex_hull_mesh.set_elements(convex_hull_model.faces, GL_STREAM_DRAW);
+            update_mesh_from_geometry(convex_hull_mesh, convex_hull_model, GL_STREAM_DRAW);
 
             hullFuture = {};
         }

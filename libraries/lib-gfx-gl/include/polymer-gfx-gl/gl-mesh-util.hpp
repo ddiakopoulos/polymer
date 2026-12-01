@@ -23,12 +23,11 @@
 
 namespace polymer
 {
-    inline gl_mesh make_mesh_from_geometry(const geometry & geometry, const GLenum usage = GL_STATIC_DRAW)
+    // Interleaved upload into the mesh's existing buffers. Locations: 0 position, 1 normal, 2 color (vec4), 3 uv0, 4 tangent, 5 bitangent.
+    // Streams absent from the geometry are disabled, so a layout change between updates never reads a stale stream.
+    // Empty faces leave the index state untouched (a caller's set_non_indexed mode survives updates).
+    inline void update_mesh_from_geometry(gl_mesh & mesh, const geometry & geometry, const GLenum usage)
     {
-        assert(geometry.vertices.size() > 0);
-
-        gl_mesh m;
-
         int vertexOffset = 0;
         int normalOffset = 0;
         int colorOffset = 0;
@@ -45,7 +44,7 @@ namespace polymer
 
         if (geometry.colors.size() != 0)
         {
-            colorOffset = components; components += 3;
+            colorOffset = components; components += 4;
         }
 
         if (geometry.texcoord0.size() != 0)
@@ -84,6 +83,7 @@ namespace polymer
                 buffer.push_back(geometry.colors[i].x);
                 buffer.push_back(geometry.colors[i].y);
                 buffer.push_back(geometry.colors[i].z);
+                buffer.push_back(geometry.colors[i].w);
             }
 
             if (texOffset)
@@ -107,19 +107,26 @@ namespace polymer
             }
         }
 
-        m.set_vertex_data(buffer.size() * sizeof(float), buffer.data(), usage);
-        m.set_attribute(0, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + vertexOffset);
-        if (normalOffset) m.set_attribute(1, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + normalOffset);
-        if (colorOffset) m.set_attribute(2, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + colorOffset);
-        if (texOffset) m.set_attribute(3, 2, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + texOffset);
-        if (tanOffset) m.set_attribute(4, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + tanOffset);
-        if (bitanOffset) m.set_attribute(5, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + bitanOffset);
+        mesh.set_vertex_data(buffer.size() * sizeof(float), buffer.data(), usage);
+        mesh.set_attribute(0, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + vertexOffset);
+        if (normalOffset) mesh.set_attribute(1, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + normalOffset); else mesh.disable_attribute(1);
+        if (colorOffset) mesh.set_attribute(2, 4, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + colorOffset); else mesh.disable_attribute(2);
+        if (texOffset) mesh.set_attribute(3, 2, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + texOffset); else mesh.disable_attribute(3);
+        if (tanOffset) mesh.set_attribute(4, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + tanOffset); else mesh.disable_attribute(4);
+        if (bitanOffset) mesh.set_attribute(5, 3, GL_FLOAT, GL_FALSE, components * sizeof(float), ((float*)0) + bitanOffset); else mesh.disable_attribute(5);
 
         if (geometry.faces.size() > 0)
         {
-            m.set_elements(geometry.faces, usage);
+            mesh.set_elements(geometry.faces, usage);
         }
+    }
 
+    inline gl_mesh make_mesh_from_geometry(const geometry & geometry, const GLenum usage = GL_STATIC_DRAW)
+    {
+        assert(geometry.vertices.size() > 0);
+
+        gl_mesh m;
+        update_mesh_from_geometry(m, geometry, usage);
         return m;
     }
 
