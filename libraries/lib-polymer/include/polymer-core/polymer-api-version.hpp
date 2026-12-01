@@ -16,6 +16,10 @@
 //          5 = polymer-gfx-gl/gl-shader-assembly.hpp (per-stage include assembly); gl_shader_monitor polls on the
 //              caller's thread (poll(), default constructor) and a shader's first compile throws.
 //          6 = clients include assets/shaders/lib/tonemap.glsl and lib/hash.glsl (added by X1; first client: plotter sand_dunes).
-#define POLYMER_API_VERSION 6
+//          7 = core-DSA gl_buffer/gl_mesh (one index buffer: draw_elements(instances), no submesh index; set_elements honors
+//              usage, no GL_QUADS overload); make_mesh_from_geometry uploads color as vec4 at location 2;
+//              update_mesh_from_geometry; removed setup_cube, gl_cubemap_capture (gl-camera-utils.hpp), dispatch_group_size,
+//              gl_query_object, particle trail; GL_EXT_direct_state_access no longer required.
+#define POLYMER_API_VERSION 7
 
 #endif // end polymer_api_version_hpp
