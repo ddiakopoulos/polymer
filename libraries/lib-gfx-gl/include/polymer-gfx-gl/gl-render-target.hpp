@@ -55,6 +55,14 @@ namespace polymer
         else glDeleteTextures(1, &name);
     }
 
+    // Unbinds afterwards, as gl_mesh::draw_elements does
+    inline void draw_fullscreen_triangle(GLuint vao)
+    {
+        glBindVertexArray(vao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindVertexArray(0);
+    }
+
     struct render_view
     {
         float4x4 view = Identity4x4;
@@ -154,14 +162,6 @@ namespace polymer
         int2 size() const { return target_size; }
         uint32_t samples() const { return sample_count; }
     };
-
-    // Unbinds afterwards, as gl_mesh::draw_elements does
-    inline void draw_fullscreen_triangle(GLuint vao)
-    {
-        glBindVertexArray(vao);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        glBindVertexArray(0);
-    }
 
 } // end namespace polymer
 
