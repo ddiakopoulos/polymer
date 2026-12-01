@@ -147,7 +147,8 @@ namespace polymer
         // [renderer-pbr] post-process tonemapping
         monitor.watch("post-tonemap",
             base_path + "/shaders/renderer/post_tonemap_vert.glsl",
-            base_path + "/shaders/renderer/post_tonemap_frag.glsl");
+            base_path + "/shaders/renderer/post_tonemap_frag.glsl",
+            base_path + "/shaders");   // includes lib/tonemap.glsl
 
         // [renderer-pbr] particle rendering
         monitor.watch("particle-system",

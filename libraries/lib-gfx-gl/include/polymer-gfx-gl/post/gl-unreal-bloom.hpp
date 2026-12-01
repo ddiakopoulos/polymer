@@ -8,6 +8,7 @@
 
 #include "polymer-gfx-gl/gl-post-processing.hpp"
 #include "polymer-core/util/file-io.hpp"
+#include "polymer-gfx-gl/gl-shader-assembly.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -63,7 +64,7 @@ struct gl_unreal_bloom : public gl_post_pass
 
         brightness_shader = gl_shader(fullscreen_vert, polymer::read_file_text(bloom_base + "bloom_brightness_frag.glsl"));
         blur_shader = gl_shader(fullscreen_vert, polymer::read_file_text(bloom_base + "bloom_blur_frag.glsl"));
-        composite_shader = gl_shader(fullscreen_vert, polymer::read_file_text(bloom_base + "bloom_composite_frag.glsl"));
+        composite_shader = gl_shader(fullscreen_vert, assemble_shader_source({bloom_base + "bloom_composite_frag.glsl"}, {asset_base_path + "/shaders"}, {}).text);   // includes lib/tonemap.glsl
     }
 
     ~gl_unreal_bloom() override = default;

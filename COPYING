@@ -117,7 +117,7 @@ Temporal reprojection anti-aliasing: assets/shaders/waterfall-fft/waterfall_taa_
 
 https://github.com/TheRealMJP/BakingLab (MIT)
 Copyright (c) 2016 MJP; the ACES fit was written by Stephen Hill (@self_shadow)
-ACES.hlsl (ACESInputMat, RRTAndODTFit, ACESOutputMat): assets/shaders/bloom/bloom_composite_frag.glsl
+ACES.hlsl (ACESInputMat, RRTAndODTFit, ACESOutputMat): assets/shaders/lib/tonemap.glsl
 
 https://github.com/google/filament (Apache 2.0)
 Copyright (C) 2015 The Android Open Source Project
