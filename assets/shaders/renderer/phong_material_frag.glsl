@@ -19,10 +19,6 @@ uniform float u_opacity = 1;
 uniform sampler2D s_diffuse;
 uniform sampler2D s_normal;
 
-#ifdef ENABLE_SHADOWS
-    uniform sampler2DArray s_csmArray;
-#endif
-
 out vec4 f_color;
 
 vec3 lambert_diffuse(const in vec3 diffuseColor) 
@@ -66,22 +62,24 @@ void main()
     vec3 Lo = vec3(0, 0, 0);
     float shadowVisibility = 1;
 
-    // Compute directional light
-    if (sunlightActive > 0)
+    // Compute directional lights; the shadow falls from u_shadowLight only
+    for (int i = 0; i < u_activeDirectionalLights; ++i)
     {
-        vec3 L = normalize(u_directionalLight.direction); // incident light direction
-        vec3 H = normalize(L + V);  
+        vec3 L = normalize(u_directionalLights[i].direction.xyz); // incident light direction
+        vec3 H = normalize(L + V);
         float NdotL = clamp(dot(N, L), 0.001, 1.0);
         float NdotH = clamp(dot(N, H), 0.0, 1.0);
         float LdotH = clamp(dot(L, H), 0.0, 1.0);
 
-        const vec3 irradiance = NdotL * u_directionalLight.color;
+        const vec3 irradiance = NdotL * u_directionalLights[i].color.rgb;
 
         vec3 diffuseContrib = vec3(0.0), specContrib = vec3(0.0);
         diffuseContrib += irradiance * lambert_diffuse(diffuseColor);
         specContrib += irradiance * blinn_phong_specular(NdotH, LdotH, u_specularColor, u_specularShininess) * u_specularStrength;
 
         #ifdef ENABLE_SHADOWS
+        if (i == u_shadowLight)
+        {
             float shadowTerm = 1.0;
             vec3 debugShadowColor;
             const float slope_bias = 0.04;
@@ -89,25 +87,26 @@ void main()
             vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, v_normal, L);
             shadowTerm = calculate_csm_coefficient(s_csmArray, biased_pos, v_view_space_position, u_cascadesMatrix, u_cascadesPlane, debugShadowColor);
             shadowVisibility = 1.0 - ((shadowTerm  * NdotL) * u_receiveShadow);
+        }
         #endif
 
         Lo += diffuseContrib + specContrib;
     }
-    
+
     // Compute point lights
     for (int i = 0; i < u_activePointLights; ++i)
     {
-        vec3 L = normalize(u_pointLights[i].position - v_world_position); 
-        vec3 H = normalize(L + V);  
+        vec3 L = normalize(u_pointLights[i].position.xyz - v_world_position);
+        vec3 H = normalize(L + V);
 
         float NdotL = clamp(dot(N, L), 0.001, 1.0);
         float NdotH = clamp(dot(N, H), 0.0, 1.0);
         float LdotH = clamp(dot(L, H), 0.0, 1.0);
 
-        float dist = length(u_pointLights[i].position - v_world_position);
-        float attenuation = point_light_attenuation(u_pointLights[i].radius, 2.0, 0.1, dist); // reasonable intensity is 0.01 to 8
+        float dist = length(u_pointLights[i].position.xyz - v_world_position);
+        float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist); // reasonable intensity is 0.01 to 8
 
-        const vec3 irradiance = NdotL * u_pointLights[i].color;
+        const vec3 irradiance = NdotL * u_pointLights[i].color.rgb;
 
         vec3 diffuseContrib = vec3(0.0), specContrib = vec3(0.0);
         diffuseContrib += irradiance * lambert_diffuse(diffuseColor);

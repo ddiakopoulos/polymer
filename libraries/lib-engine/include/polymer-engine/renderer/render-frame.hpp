@@ -17,8 +17,8 @@
 
 // What one render() call draws. Asset-free, like base-material.hpp.
 // - A draw_item's mesh must stay unchanged until render() returns.
-// - ibl_probe::radiance_mips and intensity are carried but not read yet; hemisphere_light and draw_item::color are not
-//   uploaded yet.
+// - ibl_probe::radiance_mips and intensity are carried but not read yet; hemisphere_light and draw_item::color are
+//   uploaded (PerFrame, PerObject) but no shader reads them yet.
 
 namespace polymer
 {

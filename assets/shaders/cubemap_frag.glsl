@@ -1,12 +1,12 @@
-#version 330
+#version 450
+
+#include "renderer_bindings.glsl"
 
 out vec4 f_color;
-
-uniform samplerCube sc_ibl;
 
 in vec3 position;
 
 void main()
-{ 
-    f_color = textureLod(sc_ibl, position, 0); 
+{
+    f_color = textureLod(sc_radiance, position, 0);
 }

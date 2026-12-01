@@ -12,7 +12,6 @@
 #include "polymer-gfx-gl/gl-api.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
 #include "polymer-engine/material.hpp"
-#include "polymer-engine/renderer/renderer-uniforms.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/serialization.hpp"
 
@@ -269,7 +268,7 @@ inline bool inspect_entity_new(imgui_ui_context & ctx, base_object & obj)
             r |= build_imgui(ctx, "enabled", dir_light->enabled);
             r |= build_imgui(ctx, "direction", dir_light->data.direction);
             r |= build_imgui(ctx, "color", dir_light->data.color);
-            r |= build_imgui(ctx, "amount", dir_light->data.amount);
+            r |= build_imgui(ctx, "amount", dir_light->data.intensity);
             ImGui::TreePop();
         }
     }

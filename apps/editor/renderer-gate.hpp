@@ -4,12 +4,14 @@
 #define polymer_editor_renderer_gate_hpp
 
 #include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/frame-uniforms.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 #include "gfx-gate.hpp"
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -19,6 +21,7 @@
 // glGet* calls and texture readbacks, plus make_draw_order and check_sampler_budget on their own. Failures print through
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
 // down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view.
+// renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 
 // GL state read inside a material's bind() or a custom draw's callback
@@ -178,6 +181,106 @@ inline void renderer_gate_sampler_budget(gfx_gate_tally & tally)
     }
 }
 
+// A member of a renderer_bindings.glsl block and where frame-uniforms.hpp puts it; stride 0 unless it is an array
+struct renderer_gate_block_member
+{
+    std::string name;
+    size_t offset = 0;
+    GLint stride = 0;
+};
+
+// GL_UNIFORM_BLOCK_DATA_SIZE == sizeof and the block's binding, then every member's GL_UNIFORM_OFFSET == offsetof
+inline void renderer_gate_block(gfx_gate_tally & tally, GLuint program, const std::string & block, uint32_t binding, size_t size, const std::vector<renderer_gate_block_member> & members)
+{
+    const GLuint index = glGetUniformBlockIndex(program, block.c_str());
+    GLint data_size = -1;
+    GLint block_binding = -1;
+    if (index != GL_INVALID_INDEX)
+    {
+        glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_DATA_SIZE, &data_size);
+        glGetActiveUniformBlockiv(program, index, GL_UNIFORM_BLOCK_BINDING, &block_binding);
+    }
+    gfx_gate_check(tally, data_size == static_cast<GLint>(size) && block_binding == static_cast<GLint>(binding),
+                   "renderer ubo: " + block + " is " + std::to_string(data_size) + " bytes at binding " + std::to_string(block_binding) + "; sizeof " + std::to_string(size) + ", binding " + std::to_string(binding));
+    for (const renderer_gate_block_member & member : members)
+    {
+        const GLchar * name = member.name.c_str();
+        GLuint uniform = GL_INVALID_INDEX;
+        glGetUniformIndices(program, 1, &name, &uniform);
+        GLint offset = -1;
+        GLint stride = -1;
+        if (uniform != GL_INVALID_INDEX)
+        {
+            glGetActiveUniformsiv(program, 1, &uniform, GL_UNIFORM_OFFSET, &offset);
+            glGetActiveUniformsiv(program, 1, &uniform, GL_UNIFORM_ARRAY_STRIDE, &stride);
+        }
+        gfx_gate_check(tally, offset == static_cast<GLint>(member.offset) && stride == member.stride,
+                       "renderer ubo: " + block + " " + member.name + " at offset " + std::to_string(offset) + " stride " + std::to_string(stride) + "; offsetof " + std::to_string(member.offset) + " stride " + std::to_string(member.stride));
+    }
+}
+
+// The three blocks on a program that declares them through renderer_common.glsl and references one member of each
+inline void renderer_gate_uniform_blocks(gfx_gate_tally & tally, const std::string & renderer_dir)
+{
+    namespace u = polymer::next::frame_uniforms;
+    try
+    {
+        const std::string vertex = assemble_shader_source({renderer_dir + "/renderer_common.glsl"}, {renderer_dir}, {}).text +
+                                   "\nvoid main() { gl_Position = u_viewProjMatrix * u_modelMatrix * vec4(u_time); }\n";
+        gl_shader program(vertex, "#version 450\nout vec4 f_color;\nvoid main() { f_color = vec4(1.0); }\n");
+
+        std::vector<renderer_gate_block_member> frame;
+        for (uint32_t k = 0; k < u::max_directional_lights; ++k)
+        {
+            const size_t light = offsetof(u::per_frame, directional) + k * sizeof(u::directional_light_block);
+            frame.push_back({"u_directionalLights[" + std::to_string(k) + "].direction", light + offsetof(u::directional_light_block, direction), 0});
+            frame.push_back({"u_directionalLights[" + std::to_string(k) + "].color", light + offsetof(u::directional_light_block, color), 0});
+        }
+        for (uint32_t k = 0; k < u::max_point_lights; ++k)
+        {
+            const size_t light = offsetof(u::per_frame, points) + k * sizeof(u::point_light_block);
+            frame.push_back({"u_pointLights[" + std::to_string(k) + "].position", light + offsetof(u::point_light_block, position), 0});
+            frame.push_back({"u_pointLights[" + std::to_string(k) + "].color", light + offsetof(u::point_light_block, color), 0});
+        }
+        frame.push_back({"u_hemisphereUp", offsetof(u::per_frame, hemisphere_up), 0});
+        frame.push_back({"u_hemisphereSky", offsetof(u::per_frame, hemisphere_sky), 0});
+        frame.push_back({"u_hemisphereGround", offsetof(u::per_frame, hemisphere_ground), 0});
+        frame.push_back({"u_cascadesMatrix[0]", offsetof(u::per_frame, cascade_view_proj), static_cast<GLint>(sizeof(float4x4))});
+        frame.push_back({"u_cascadesPlane[0]", offsetof(u::per_frame, cascade_split), static_cast<GLint>(sizeof(float4))});
+        frame.push_back({"u_activeDirectionalLights", offsetof(u::per_frame, directional_count), 0});
+        frame.push_back({"u_activePointLights", offsetof(u::per_frame, point_count), 0});
+        frame.push_back({"u_shadowLight", offsetof(u::per_frame, shadow_light), 0});
+        frame.push_back({"u_shadowFilter", offsetof(u::per_frame, shadow_filter), 0});
+        frame.push_back({"u_shadowBias", offsetof(u::per_frame, shadow_bias), 0});
+        frame.push_back({"u_time", offsetof(u::per_frame, time), 0});
+        frame.push_back({"resolution", offsetof(u::per_frame, render_size), 0});
+        frame.push_back({"invResolution", offsetof(u::per_frame, inv_render_size), 0});
+        renderer_gate_block(tally, program.handle(), "PerFrame", u::per_frame_binding, sizeof(u::per_frame), frame);
+
+        const std::vector<renderer_gate_block_member> view = {
+            {"u_viewMatrix", offsetof(u::per_view, view), 0},
+            {"u_projMatrix", offsetof(u::per_view, projection), 0},
+            {"u_viewProjMatrix", offsetof(u::per_view, view_proj), 0},
+            {"u_invViewProjMatrix", offsetof(u::per_view, inv_view_proj), 0},
+            {"u_eyePos", offsetof(u::per_view, eye), 0},
+            {"u_nearClip", offsetof(u::per_view, near_clip), 0},
+            {"u_farClip", offsetof(u::per_view, far_clip), 0}};
+        renderer_gate_block(tally, program.handle(), "PerView", u::per_view_binding, sizeof(u::per_view), view);
+
+        const std::vector<renderer_gate_block_member> object = {
+            {"u_modelMatrix", offsetof(u::per_object, model), 0},
+            {"u_modelMatrixIT", offsetof(u::per_object, model_it), 0},
+            {"u_modelViewMatrix", offsetof(u::per_object, model_view), 0},
+            {"u_objectColor", offsetof(u::per_object, color), 0},
+            {"u_receiveShadow", offsetof(u::per_object, receive_shadow), 0}};
+        renderer_gate_block(tally, program.handle(), "PerObject", u::per_object_binding, sizeof(u::per_object), object);
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("renderer ubo: ") + e.what());
+    }
+}
+
 inline polymer::render_view renderer_gate_view(float aspect)
 {
     polymer::render_view view;
@@ -194,6 +297,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
     namespace core = polymer::next;
     renderer_gate_draw_order(tally);
     renderer_gate_sampler_budget(tally);
+    renderer_gate_uniform_blocks(tally, asset_dir + "/shaders/renderer");
 
     const float4 clear = {0.125f, 0.25f, 0.375f, 1.f};
     const float4 triangle_color = {1.f, 0.5f, 0.25f, 1.f};
@@ -560,7 +664,7 @@ inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, con
                        "renderer gather: the sky material holds the sky's radiance data and sun direction");
 
         const bool sun_ok = frame.lights.directional.size() == 1 && frame.lights.shadow_light == 0 && frame.lights.directional[0].direction == sky.sky.get_sun_direction() &&
-                            frame.lights.directional[0].color == sun.data.color && frame.lights.directional[0].intensity == sun.data.amount;
+                            frame.lights.directional[0].color == sun.data.color && frame.lights.directional[0].intensity == sun.data.intensity;
         gfx_gate_check(tally, sun_ok, "renderer gather: one directional light, the linked sun along the sky's direction with its colour and amount, shadow_light 0");
         const bool point_ok = frame.lights.points.size() == 1 && frame.lights.points[0].position == point.data.position && frame.lights.points[0].color == point.data.color && frame.lights.points[0].radius == point.data.radius;
         gfx_gate_check(tally, point_ok, "renderer gather: one point light, the component's");
@@ -597,6 +701,25 @@ inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, con
         const core::frame_input no_point = polymer::gather_frame(s, view);
         point.enabled = true;
         gfx_gate_check(tally, no_point.lights.points.empty() && no_point.lights.directional.size() == 1, "renderer gather: with the point light disabled, no point light");
+
+        // An unlinked directional light, added to the cube for two gathers and removed
+        polymer::directional_light_component unlinked;
+        unlinked.data.direction = normalize(float3(-1.f, 1.f, 0.f));
+        unlinked.data.color = float3(0.5f, 0.25f, 1.f);
+        unlinked.data.intensity = 3.f;
+        cube_obj->add_component(unlinked);
+        const core::frame_input two_lights = polymer::gather_frame(s, view);
+        sun.enabled = false;
+        const core::frame_input unlinked_only = polymer::gather_frame(s, view);
+        sun.enabled = true;
+        cube_obj->remove_component<polymer::directional_light_component>();
+        const bool unlinked_second = two_lights.lights.directional.size() == 2 && two_lights.lights.shadow_light == 0 && two_lights.lights.directional[0].direction == sky.sky.get_sun_direction() &&
+                                     two_lights.lights.directional[1].direction == unlinked.data.direction && two_lights.lights.directional[1].color == unlinked.data.color &&
+                                     two_lights.lights.directional[1].intensity == unlinked.data.intensity;
+        gfx_gate_check(tally, unlinked_second, "renderer gather: an unlinked directional light follows the linked sun along its own direction, shadow_light 0");
+        gfx_gate_check(tally, unlinked_only.lights.directional.size() == 1 && unlinked_only.lights.shadow_light == -1 && unlinked_only.lights.directional[0].direction == unlinked.data.direction,
+                       "renderer gather: with the sun disabled, the unlinked light alone and shadow_light -1");
+        gfx_gate_check(tally, polymer::gather_frame(s, view).lights.directional.size() == 1, "renderer gather: the unlinked light is gone once its component is removed");
 
         const core::frame_input visible = polymer::gather_frame(s, view, {cube_obj->get_entity(), ibl_obj->get_entity()});
         gfx_gate_check(tally, visible.items.size() == 3 && renderer_gate_items_of(visible, *cube_obj).size() == 1 && renderer_gate_background_items(visible).size() == 2 &&

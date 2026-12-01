@@ -10,7 +10,6 @@
 
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/renderer/renderer-procedural-sky.hpp"
-#include "polymer-engine/renderer/renderer-uniforms.hpp"
 
 #include "polymer-engine/asset/asset-resolver.hpp"
 

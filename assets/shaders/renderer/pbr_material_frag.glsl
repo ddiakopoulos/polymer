@@ -154,9 +154,7 @@ uniform float u_clearCoatRoughness = 0.0;  // Clear coat roughness [0,1]. Usuall
 // SHADOW MAPPING UNIFORMS
 ////////////////////////////////////////////////////////////////////////////////
 
-#ifdef ENABLE_SHADOWS
-    uniform sampler2DArray s_csmArray;  // Cascaded Shadow Map array texture
-#endif
+// s_csmArray (the cascaded shadow map array) is frame unit 16, declared in renderer_bindings.glsl
 
 ////////////////////////////////////////////////////////////////////////////////
 // IMAGE-BASED LIGHTING (IBL) UNIFORMS
@@ -172,11 +170,8 @@ uniform float u_clearCoatRoughness = 0.0;  // Clear coat roughness [0,1]. Usuall
 //   DFG = Pre-integrated BRDF response (2D LUT indexed by NdotV and roughness)
 //   LD  = Pre-filtered environment map (mip levels store increasing roughness)
 
-#ifdef USE_IMAGE_BASED_LIGHTING
-    uniform samplerCube sc_irradiance;  // Diffuse irradiance cubemap (heavily blurred)
-    uniform samplerCube sc_radiance;    // Specular radiance cubemap (mip chain for roughness)
-    uniform sampler2D s_dfg_lut;        // DFG lookup table for split-sum approximation
-#endif
+// sc_irradiance (diffuse irradiance cubemap), sc_radiance (specular radiance cubemap, mip chain for roughness) and
+// s_dfg_lut (DFG lookup table for the split-sum approximation) are frame units 18-20, declared in renderer_bindings.glsl
 
 ////////////////////////////////////////////////////////////////////////////////
 // FRAGMENT SHADER OUTPUT
@@ -995,11 +990,13 @@ void main()
     //   f(v,L) = BRDF evaluation (diffuse + specular)
     //   Li     = Incident radiance (light color × intensity)
     //   N·L    = Lambert's cosine law (geometric attenuation)
+    //
+    // Every directional light of the frame; only u_shadowLight casts a shadow.
     // -------------------------------------------------------------------------
-    if (sunlightActive > 0)
+    for (int i = 0; i < u_activeDirectionalLights; ++i)
     {
         // Light direction (pointing FROM surface TO light)
-        vec3 L = normalize(u_directionalLight.direction);
+        vec3 L = normalize(u_directionalLights[i].direction.xyz);
 
         // Half-vector: bisector between view and light directions
         // For perfect mirrors (roughness=0), N=H means perfect reflection
@@ -1049,23 +1046,26 @@ void main()
 
         float shadowTerm = 1.0;  // 1 = not in shadow
         #ifdef ENABLE_SHADOWS
+        if (i == u_shadowLight)
+        {
             // Calculate shadow factor from CSM (0 = in shadow, 1 = lit)
             shadowTerm = calculate_csm_coefficient(s_csmArray, biased_pos, v_view_space_position, u_cascadesMatrix, u_cascadesPlane, debugShadowColor);
             // Combine shadow with NdotL to fade shadows at light terminator
             // u_shadowOpacity controls shadow darkness, u_receiveShadow is per-object flag
             shadowVisibility = 1.0 - ((shadowTerm * NdotL) * u_shadowOpacity * u_receiveShadow);
+        }
         #endif
 
         // ---------------------------------------------------------------------
         // BRDF EVALUATION
         // ---------------------------------------------------------------------
         vec3 diffuseContrib, specContrib;
-        compute_cook_torrance(data, u_directionalLight.amount, diffuseContrib, specContrib);
+        compute_cook_torrance(data, u_directionalLights[i].color.w, diffuseContrib, specContrib);
 
         // Apply Lambert's cosine law (NdotL) and light color
         // BRDF × Light_color × NdotL × intensity
         // Accumulate diffuse and specular separately for clear coat attenuation
-        vec3 lightContrib = NdotL * u_directionalLight.color;
+        vec3 lightContrib = NdotL * u_directionalLights[i].color.rgb;
         Lo_direct_diffuse += lightContrib * diffuseContrib;
         Lo_direct_specular += lightContrib * specContrib;
     }
@@ -1097,7 +1097,7 @@ void main()
     for (int i = 0; i < u_activePointLights; ++i)
     {
         // Light direction: from surface to light position (world space)
-        vec3 L = normalize(u_pointLights[i].position - v_world_position);
+        vec3 L = normalize(u_pointLights[i].position.xyz - v_world_position);
 
         // Half-vector for this light-view configuration
         vec3 H = normalize(L + V);
@@ -1121,7 +1121,7 @@ void main()
         // DISTANCE ATTENUATION
         // ---------------------------------------------------------------------
         // Calculate distance from surface to light
-        float dist = length(u_pointLights[i].position - v_world_position);
+        float dist = length(u_pointLights[i].position.xyz - v_world_position);
 
         // point_light_attenuation parameters:
         //   - radius: Light's influence radius (falloff reaches zero here)
@@ -1130,7 +1130,7 @@ void main()
         //   - dist: Actual distance to light
         //
         // Returns smoothly attenuated factor [0, 1]
-        float attenuation = point_light_attenuation(u_pointLights[i].radius, 2.0, 0.1, dist);
+        float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist);
 
         // ---------------------------------------------------------------------
         // BRDF EVALUATION
@@ -1141,7 +1141,7 @@ void main()
         // Final contribution: BRDF × Light_color × NdotL
         // Note: attenuation is already applied inside compute_cook_torrance
         // Accumulate diffuse and specular separately for clear coat attenuation
-        vec3 lightContrib = NdotL * u_pointLights[i].color;
+        vec3 lightContrib = NdotL * u_pointLights[i].color.rgb;
         Lo_direct_diffuse += lightContrib * diffuseContrib;
         Lo_direct_specular += lightContrib * specContrib;
     }
@@ -1421,9 +1421,9 @@ void main()
         // =====================================================================
         // DIRECTIONAL LIGHT CLEAR COAT EVALUATION
         // =====================================================================
-        if (sunlightActive > 0)
+        for (int i = 0; i < u_activeDirectionalLights; ++i)
         {
-            vec3 L = normalize(u_directionalLight.direction);
+            vec3 L = normalize(u_directionalLights[i].direction.xyz);
             vec3 H = normalize(L + V);
             float NdotL = clamp(dot(N, L), 0.001, 1.0);
             float NdotH = clamp(dot(N, H), 0.0, 1.0);
@@ -1441,7 +1441,7 @@ void main()
             float ccF = ccF0 + (1.0 - ccF0) * pow(1.0 - VdotH, 5.0);
 
             // Combine: BRDF × light × NdotL × clearCoatStrength
-            Lo_clearCoat_direct += u_directionalLight.color * u_directionalLight.amount * NdotL * ccD * ccV * ccF * u_clearCoat;
+            Lo_clearCoat_direct += u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL * ccD * ccV * ccF * u_clearCoat;
         }
 
         // =====================================================================
@@ -1449,22 +1449,22 @@ void main()
         // =====================================================================
         for (int i = 0; i < u_activePointLights; ++i)
         {
-            vec3 L = normalize(u_pointLights[i].position - v_world_position);
+            vec3 L = normalize(u_pointLights[i].position.xyz - v_world_position);
             vec3 H = normalize(L + V);
             float NdotL = clamp(dot(N, L), 0.001, 1.0);
             float NdotH = clamp(dot(N, H), 0.0, 1.0);
             float LdotH = clamp(dot(L, H), 0.0, 1.0);
             float VdotH = clamp(dot(V, H), 0.0, 1.0);
 
-            float dist = length(u_pointLights[i].position - v_world_position);
-            float attenuation = point_light_attenuation(u_pointLights[i].radius, 2.0, 0.1, dist);
+            float dist = length(u_pointLights[i].position.xyz - v_world_position);
+            float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist);
 
             // Clear coat BRDF terms (use half-precision safe version)
             float ccD = D_GGX(NdotH, ccAlpha, N, H);
             float ccV = visibility_kelemen(LdotH);
             float ccF = ccF0 + (1.0 - ccF0) * pow(1.0 - VdotH, 5.0);
 
-            Lo_clearCoat_direct += u_pointLights[i].color * attenuation * NdotL * ccD * ccV * ccF * u_clearCoat;
+            Lo_clearCoat_direct += u_pointLights[i].color.rgb * attenuation * NdotL * ccD * ccV * ccF * u_clearCoat;
         }
 
         // =====================================================================

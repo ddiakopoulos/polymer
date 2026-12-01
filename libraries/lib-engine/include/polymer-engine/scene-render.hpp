@@ -13,7 +13,8 @@
 //   scale; cast_shadow, receive_shadow and the override table (when non-empty) from the component; sort_key 0.
 //   base_object::enabled is ignored. An unassigned material throws.
 // - Lights: the sun linked to the sky first, when it is enabled, along sky.get_sun_direction() (no write-back), with
-//   shadow_light 0 (else -1); then the enabled point lights. More than 4 of either throws.
+//   shadow_light 0 (else -1); then every other enabled directional light in graph order, along its own direction and
+//   without a shadow; then the enabled point lights. More than 4 of either throws.
 // - Backgrounds: the sky (sort_key 0) and, with force_draw, the IBL cube (sort_key 1), drawn through scene::background.
 // - The frame references meshes, materials and override tables in the scene and its asset tables: no asset-table or ECS
 //   writes between gather_frame and the return of render().

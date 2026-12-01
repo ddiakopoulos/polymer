@@ -16,7 +16,6 @@
 #include "polymer-engine/system/system-collision.hpp"
 
 #include "polymer-engine/material.hpp"
-#include "polymer-engine/renderer/renderer-uniforms.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/asset/asset-import.hpp"
 #include "polymer-engine/scene.hpp"

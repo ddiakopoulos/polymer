@@ -83,7 +83,7 @@ namespace polymer
         {
             const GLsizei size = static_cast<GLsizei>(resolution);
             if (shadow_array.handle != 0 && shadow_array.width == size) return;
-            shadow_array.allocate(size, size, uniforms::NUM_CASCADES, GL_DEPTH_COMPONENT32F, 1);
+            shadow_array.allocate(size, size, frame_uniforms::num_cascades, GL_DEPTH_COMPONENT32F, 1);
             glTextureParameteri(shadow_array, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTextureParameteri(shadow_array, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTextureParameteri(shadow_array, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -107,7 +107,7 @@ namespace polymer
         {
             const frame_lights & lights = frame.lights;
             const int32_t directional_count = static_cast<int32_t>(lights.directional.size());
-            if (lights.directional.size() > 4 || lights.points.size() > static_cast<size_t>(uniforms::MAX_POINT_LIGHTS))
+            if (lights.directional.size() > frame_uniforms::max_directional_lights || lights.points.size() > frame_uniforms::max_point_lights)
             {
                 throw std::invalid_argument("pbr_renderer: " + std::to_string(lights.directional.size()) + " directional and " + std::to_string(lights.points.size()) + " point lights, at most 4 of each");
             }
@@ -139,54 +139,54 @@ namespace polymer
                 ensure_shadow_array(settings.shadow.resolution);
                 cascades = fit_shadow_cascades(frame.view.view, frame.view.near_clip, frame.view.far_clip, aspect_from_projection(frame.view.projection),
                                                vfov_from_projection(frame.view.projection), lights.directional[lights.shadow_light].direction,
-                                               static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda, uniforms::NUM_CASCADES);
+                                               static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda, frame_uniforms::num_cascades);
             }
 
-            // The old layout: only directional[0] lights the scene, and shadow_light -1 never drops it
-            uniforms::per_scene scene_block = {};
-            scene_block.time = frame.time;
-            scene_block.resolution = float2(size);
-            scene_block.invResolution = 1.f / scene_block.resolution;
-            scene_block.activePointLights = static_cast<int>(lights.points.size());
-            scene_block.sunlightActive = lights.directional.empty() ? 0 : 1;
-            if (!lights.directional.empty())
+            // Unshadowed frames upload shadow_light -1 and zero cascades
+            frame_uniforms::per_frame frame_block = {};
+            for (size_t i = 0; i < lights.directional.size(); ++i)
             {
-                scene_block.directional_light.color = lights.directional[0].color;
-                scene_block.directional_light.direction = lights.directional[0].direction;
-                scene_block.directional_light.amount = lights.directional[0].intensity;
+                frame_block.directional[i].direction = float4(lights.directional[i].direction, 0);
+                frame_block.directional[i].color = float4(lights.directional[i].color, lights.directional[i].intensity);
             }
             for (size_t i = 0; i < lights.points.size(); ++i)
             {
-                scene_block.point_lights[i].color = lights.points[i].color;
-                scene_block.point_lights[i].position = lights.points[i].position;
-                scene_block.point_lights[i].radius = lights.points[i].radius;
+                frame_block.points[i].position = float4(lights.points[i].position, lights.points[i].radius);
+                frame_block.points[i].color = float4(lights.points[i].color, 0);
             }
+            frame_block.hemisphere_up = float4(lights.ambient.up, 0);
+            frame_block.hemisphere_sky = float4(lights.ambient.sky, 0);
+            frame_block.hemisphere_ground = float4(lights.ambient.ground, 0);
             if (shadowed)
             {
-                for (int c = 0; c < uniforms::NUM_CASCADES; c++)
+                for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
                 {
-                    scene_block.cascadesPlane[c] = float4(cascades.split_planes[c].x, cascades.split_planes[c].y, 0, 0);
-                    scene_block.cascadesMatrix[c] = cascades.shadow_matrices[c];
-                    scene_block.cascadesNear[c] = cascades.near_planes[c];
-                    scene_block.cascadesFar[c] = cascades.far_planes[c];
+                    frame_block.cascade_view_proj[c] = cascades.shadow_matrices[c];
+                    frame_block.cascade_split[c] = float4(cascades.split_planes[c].x, cascades.split_planes[c].y, 0, 0);
                 }
             }
-            scene_ubo.set_buffer_data(sizeof(scene_block), &scene_block, GL_STREAM_DRAW);
+            frame_block.directional_count = directional_count;
+            frame_block.point_count = static_cast<int32_t>(lights.points.size());
+            frame_block.shadow_light = shadowed ? lights.shadow_light : -1;
+            frame_block.time = frame.time;
+            frame_block.render_size = float2(size);
+            frame_block.inv_render_size = 1.f / frame_block.render_size;
+            frame_ubo.set_buffer_data(sizeof(frame_block), &frame_block, GL_STREAM_DRAW);
 
             const render_view & view = frame.view;
-            uniforms::per_view view_block = {};
+            frame_uniforms::per_view view_block = {};
             view_block.view = view.view;
-            view_block.viewProj = view.projection * view.view;
-            view_block.eyePos = float4(view.eye, 1);
-            const float one_minus_far_near = 1.0f - view.far_clip / view.near_clip;
-            const float far_near = view.far_clip / view.near_clip;
-            view_block.zBufferParams = float4(one_minus_far_near, far_near, one_minus_far_near / view.far_clip, far_near / view.far_clip);   // x = 1-far/near, y = far/near, z = x/far, w = y/far
-            view_block.projectionParams = float4(1, view.near_clip, view.far_clip, 1.f / view.far_clip);                                       // x = 1 (-1 if flipped), y = near, z = far, w = 1/far
+            view_block.projection = view.projection;
+            view_block.view_proj = view.projection * view.view;
+            view_block.inv_view_proj = inverse(view_block.view_proj);
+            view_block.eye = float4(view.eye, 1);
+            view_block.near_clip = view.near_clip;
+            view_block.far_clip = view.far_clip;
             view_ubo.set_buffer_data(sizeof(view_block), &view_block, GL_STREAM_DRAW);
 
-            glBindBufferBase(GL_UNIFORM_BUFFER, uniforms::per_scene::binding, scene_ubo);
-            glBindBufferBase(GL_UNIFORM_BUFFER, uniforms::per_view::binding, view_ubo);
-            glBindBufferBase(GL_UNIFORM_BUFFER, uniforms::per_object::binding, object_ubo);
+            glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_frame_binding, frame_ubo);
+            glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_view_binding, view_ubo);
+            glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_object_binding, object_ubo);
 
             const float depth_one = 1.f;
             if (shadowed)
@@ -202,8 +202,8 @@ namespace polymer
                 glClearNamedFramebufferfv(shadow_framebuffer, GL_DEPTH, 0, &depth_one);
 
                 shadow_program.bind();
-                shadow_program.uniform("u_cascadeViewMatrixArray", uniforms::NUM_CASCADES, cascades.view_matrices);
-                shadow_program.uniform("u_cascadeProjMatrixArray", uniforms::NUM_CASCADES, cascades.proj_matrices);
+                shadow_program.uniform("u_cascadeViewMatrixArray", frame_uniforms::num_cascades, cascades.view_matrices);
+                shadow_program.uniform("u_cascadeProjMatrixArray", frame_uniforms::num_cascades, cascades.proj_matrices);
                 for (const draw_item & item : frame.items)
                 {
                     if (!item.cast_shadow || !item.material.get().cast_shadows || !is_triangle_mode(item.mesh.get().get_draw_mode())) continue;
@@ -269,11 +269,12 @@ namespace polymer
 
                 apply_raster_state(material.raster);
 
-                uniforms::per_object object_block = {};
-                object_block.modelMatrix = item.world;
-                object_block.modelMatrixIT = inverse(transpose(item.world));
-                object_block.modelViewMatrix = view.view * item.world;
-                object_block.receiveShadow = static_cast<float>(item.receive_shadow);
+                frame_uniforms::per_object object_block = {};
+                object_block.model = item.world;
+                object_block.model_it = inverse(transpose(item.world));
+                object_block.model_view = view.view * item.world;
+                object_block.color = item.color;
+                object_block.receive_shadow = static_cast<float>(item.receive_shadow);
                 object_ubo.set_buffer_data(sizeof(object_block), &object_block, GL_STREAM_DRAW);
 
                 gl_shader & program = material.bind(item, ctx);

@@ -16,7 +16,7 @@
 #include "nlohmann/json.hpp"
 
 #include "polymer-engine/renderer/renderer-procedural-sky.hpp"
-#include "polymer-engine/renderer/renderer-uniforms.hpp"
+#include "polymer-engine/renderer/render-frame.hpp"
 #include "polymer-engine/renderer/uniform-override.hpp"
 
 #include <algorithm>
@@ -183,7 +183,7 @@ namespace polymer
     struct point_light_component : public base_component
     {
         bool enabled{ true };
-        uniforms::point_light data;
+        next::point_light data;
         point_light_component() {};
         virtual ~point_light_component() {};
     };
@@ -215,7 +215,7 @@ namespace polymer
     struct directional_light_component : public base_component
     {
         bool enabled = true;
-        uniforms::directional_light data;
+        next::directional_light data;
         directional_light_component() {};
         virtual ~directional_light_component() {};
     };
@@ -226,7 +226,7 @@ namespace polymer
         f("enabled", o.enabled);
         f("direction", o.data.direction);
         f("color", o.data.color);
-        f("amount", o.data.amount);
+        f("amount", o.data.intensity);
     }
 
     inline void to_json(json & j, const directional_light_component & p) {

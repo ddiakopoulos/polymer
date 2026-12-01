@@ -37,17 +37,7 @@ uniform float u_iridescenceNoiseSpeed = 0.5;
     uniform sampler2D s_thickness;
 #endif
 
-#ifdef USE_IMAGE_BASED_LIGHTING
-    uniform samplerCube sc_irradiance;
-    uniform samplerCube sc_radiance;
-    uniform sampler2D s_dfg_lut;
-#endif
-
-#ifdef USE_SCREEN_SPACE_REFRACTION
-    uniform sampler2D s_sceneColor;
-    uniform sampler2D s_sceneDepth;
-    uniform vec2 u_screenResolution;
-#endif
+// sc_irradiance, sc_radiance, s_dfg_lut, s_sceneColor and s_sceneDepth are frame units 18-22, declared in renderer_bindings.glsl
 
 out vec4 f_color;
 
@@ -285,7 +275,7 @@ void main()
         vec3 refract_dir = refract(-V, N, eta);
 
         // Project refraction offset to screen space
-        vec2 screen_uv = gl_FragCoord.xy / u_screenResolution;
+        vec2 screen_uv = gl_FragCoord.xy / resolution;
 
         // Offset based on normal and refraction scale
         vec2 refract_offset = N.xy * u_refractionScale;
@@ -319,9 +309,9 @@ void main()
     // Use spectral (RGB) Fresnel from thin-film for colored specular highlights
     vec3 direct_specular = vec3(0.0);
 
-    if (sunlightActive > 0)
+    for (int i = 0; i < u_activeDirectionalLights; ++i)
     {
-        vec3 L = normalize(u_directionalLight.direction);
+        vec3 L = normalize(u_directionalLights[i].direction.xyz);
         vec3 H = normalize(L + V);
 
         float NdotL = max(dot(N, L), 0.0);
@@ -334,7 +324,7 @@ void main()
         // Use vectorized Fresnel with thin-film F0 for colored specular
         vec3 F = fresnel_schlick_vec(VdotH, effective_F0);
 
-        vec3 spec = (D * Vis) * F * u_directionalLight.color * u_directionalLight.amount * NdotL;
+        vec3 spec = (D * Vis) * F * u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL;
 
         direct_specular += spec;
     }
@@ -342,15 +332,15 @@ void main()
     // Point lights
     for (int i = 0; i < u_activePointLights; ++i)
     {
-        vec3 L = normalize(u_pointLights[i].position - v_world_position);
+        vec3 L = normalize(u_pointLights[i].position.xyz - v_world_position);
         vec3 H = normalize(L + V);
 
         float NdotL = max(dot(N, L), 0.0);
         float NdotH = max(dot(N, H), 0.0);
         float VdotH = max(dot(V, H), 0.0);
 
-        float dist = length(u_pointLights[i].position - v_world_position);
-        float attenuation = point_light_attenuation(u_pointLights[i].radius, 2.0, 0.1, dist);
+        float dist = length(u_pointLights[i].position.xyz - v_world_position);
+        float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist);
 
         float D = D_GGX(NdotH, alpha);
         float Vis = V_SmithGGXCorrelated(NdotV, NdotL, alpha);
@@ -358,7 +348,7 @@ void main()
         // Use vectorized Fresnel with thin-film F0 for colored specular
         vec3 F = fresnel_schlick_vec(VdotH, effective_F0);
 
-        vec3 spec = (D * Vis) * F * u_pointLights[i].color * attenuation * NdotL;
+        vec3 spec = (D * Vis) * F * u_pointLights[i].color.rgb * attenuation * NdotL;
 
         direct_specular += spec;
     }

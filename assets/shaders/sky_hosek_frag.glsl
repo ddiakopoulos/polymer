@@ -1,5 +1,7 @@
 #version 450
 
+#include "renderer_bindings.glsl"
+
 out vec4 out_color;
 
 in vec3 direction;
@@ -13,39 +15,6 @@ vec3 HosekWilkie(float cos_theta, float gamma, float cos_gamma)
     vec3 chi = (1 + cos_gamma * cos_gamma) / pow(1 + H * H - 2 * cos_gamma * H, vec3(1.5));
     return (1 + A * exp(B / (cos_theta + 0.01))) * (C + D * exp(E * gamma) + F * (cos_gamma * cos_gamma) + G * chi + I * sqrt(cos_theta));
 }
-
-// clean this up to use shader include
-
-const int MAX_POINT_LIGHTS = 4;
-const int NUM_CASCADES = 2;
-
-struct DirectionalLight
-{
-    vec3 color;
-    vec3 direction;
-    float amount;
-}; 
-
-struct PointLight
-{
-    vec3 color;
-    vec3 position;
-    float radius;
-};
-
-layout(binding = 0, std140) uniform PerScene
-{
-    DirectionalLight u_directionalLight;
-    PointLight u_pointLights[MAX_POINT_LIGHTS];
-    float u_time;
-    int u_activePointLights;
-    vec2 resolution;
-    vec2 invResolution;
-    vec4 u_cascadesPlane[NUM_CASCADES];
-    mat4 u_cascadesMatrix[NUM_CASCADES];
-    float u_cascadesNear[NUM_CASCADES];
-    float u_cascadesFar[NUM_CASCADES];
-};
 
 // Source: http://alex.vlachos.com/graphics/Alex_Vlachos_Advanced_VR_Rendering_GDC2015.pdf
 // Demo: https://www.shadertoy.com/view/MslGR8

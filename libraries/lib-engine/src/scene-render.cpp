@@ -26,6 +26,7 @@ inline void gather_item(next::frame_input & frame, base_object & obj)
 }
 
 // Lights, sky and IBL from the whole scene. The last sky and the last IBL in graph order win, as in the old payloads.
+// The sun linked to the sky comes first (with the shadow), then the other enabled directional lights in graph order.
 inline void gather_environment(next::frame_input & frame, scene & s, const render_view & view)
 {
     procedural_skybox_component * sky = nullptr;
@@ -47,16 +48,17 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
     if (frame.lights.points.size() > 4) throw std::runtime_error("[gather_frame] " + std::to_string(frame.lights.points.size()) + " enabled point lights, at most 4");
 
     frame.lights.shadow_light = -1;
+    const directional_light_component * linked_sun = nullptr;
     if (sky)
     {
         base_object * sun_obj = s.get_object(sky->sun_directional_light);
-        const directional_light_component * sun = sun_obj ? sun_obj->get_component<directional_light_component>() : nullptr;
-        if (sun && sun->enabled)
+        linked_sun = sun_obj ? sun_obj->get_component<directional_light_component>() : nullptr;
+        if (linked_sun && linked_sun->enabled)
         {
             next::directional_light light;
             light.direction = sky->sky.get_sun_direction();
-            light.color = sun->data.color;
-            light.intensity = sun->data.amount;
+            light.color = linked_sun->data.color;
+            light.intensity = linked_sun->data.intensity;
             frame.lights.directional.push_back(light);
             frame.lights.shadow_light = 0;
         }
@@ -67,6 +69,14 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
         item.world = make_translation_matrix(view.eye) * make_scaling_matrix(static_cast<float>(view.far_clip * 0.99));   // the largest unclipped sphere
         frame.items.push_back(item);
     }
+
+    for (std::pair<const entity, base_object> & node : s.get_graph().graph_objects)
+    {
+        const directional_light_component * directional = node.second.get_component<directional_light_component>();
+        if (!directional || !directional->enabled || directional == linked_sun) continue;
+        frame.lights.directional.push_back(directional->data);
+    }
+    if (frame.lights.directional.size() > 4) throw std::runtime_error("[gather_frame] " + std::to_string(frame.lights.directional.size()) + " enabled directional lights, at most 4");
 
     if (ibl)
     {

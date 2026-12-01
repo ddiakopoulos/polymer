@@ -11,7 +11,7 @@
 #include "polymer-gfx-gl/gl-render-target.hpp"
 
 #include "polymer-engine/renderer/render-frame.hpp"
-#include "polymer-engine/renderer/renderer-uniforms.hpp"
+#include "polymer-engine/renderer/frame-uniforms.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -19,17 +19,19 @@
 #include <string>
 #include <vector>
 
-// The renderer core (RENDERER_REVIEW.md §5.2-5.5), in parity mode: it reads the old UBO layout and shaders of
-// the old pbr_renderer (deleted at PC4 S11) and reproduces its frame. Asset-free, like render-frame.hpp: it never includes
+// The renderer core (RENDERER_REVIEW.md §5.2-5.5). It uploads the uniform blocks of renderer_bindings.glsl
+// (frame-uniforms.hpp) and draws with the material programs. Asset-free, like render-frame.hpp: it never includes
 // object.hpp, ecs/, asset/, material.hpp, shader*.hpp or logging.
 // - One renderer per GL context: its framebuffers and VAOs belong to the context it first rendered in.
 // - GL state: render() snapshots the caller's state on entry and restores it on exit (gl_state_snapshot, §5.4), then
 //   binds sampler 0 on units 0-22. Textures on units 1-22 and UBO bindings 0-2 are clobbered. Inside, every pass sets
 //   all the state it reads; GL_FRAMEBUFFER_SRGB is never touched.
 // - Texture units: materials 0-15; frame 16 shadow array, 17 shadow array (raw depth at S13), 18 irradiance,
-//   19 radiance, 20 DFG LUT, 21 scene colour, 22 scene depth, with 1x1 dummies (depth dummies hold 1.0).
-// - Lights: at most 4 directional and 4 point lights; shadow_light in [-1, directional.size()), so a frame without a
-//   directional light sets -1. Only directional[0] lights the scene until the bindings conversion (S12).
+//   19 radiance, 20 DFG LUT, 21 scene colour, 22 scene depth, with 1x1 dummies (depth dummies hold 1.0). The shaders
+//   declare them with layout(binding) in renderer_bindings.glsl.
+// - Lights: at most 4 directional and 4 point lights, and every one lights the scene. shadow_light in
+//   [-1, directional.size()), so a frame without a directional light sets -1. Only that light casts the shadow; the
+//   uploaded shadow_light is -1 when the frame is unshadowed.
 // - Targets are lazy, at render_size(): MSAA only when samples > 1, the resolve target always, the interim post target
 //   only with the tonemap pass on, the scene-colour copy on demand at 1 sample, the shadow array on the first shadowed
 //   frame. Outputs are valid until the next render() or release_targets().
@@ -118,7 +120,7 @@ namespace polymer
             gl_texture_cube dummy_cube;
             gl_texture_2d dummy_color;
             gl_texture_2d dummy_depth;
-            gl_buffer scene_ubo;            // the old layout: uniforms::per_scene, per_view and per_object
+            gl_buffer frame_ubo;            // frame_uniforms::per_frame, per_view and per_object
             gl_buffer view_ubo;
             gl_buffer object_ubo;
             std::unique_ptr<gl_gpu_timestamps> gpu_timer;

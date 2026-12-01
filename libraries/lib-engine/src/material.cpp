@@ -6,17 +6,6 @@
 
 using namespace polymer;
 
-// The renderer core's frame units, set by name until the shaders declare their bindings. Inactive names are ignored.
-inline void bind_frame_sampler_names(gl_shader & program)
-{
-    program.uniform("s_csmArray", 16);
-    program.uniform("sc_irradiance", 18);
-    program.uniform("sc_radiance", 19);
-    program.uniform("s_dfg_lut", 20);
-    program.uniform("s_sceneColor", 21);
-    program.uniform("s_sceneDepth", 22);
-}
-
 // The sky and IBL backdrop draw behind everything, as the old renderer's skybox pass did
 inline void set_background_raster(next::base_material & material)
 {
@@ -131,7 +120,6 @@ gl_shader & polymer_blinn_phong_standard::bind(const next::draw_item & item, con
     if (compiled_shader->enabled("HAS_DIFFUSE_MAP")) program.texture("s_diffuse", unit++, diffuse.get(), GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_NORMAL_MAP")) program.texture("s_normal", unit++, normal.get(), GL_TEXTURE_2D);
 
-    bind_frame_sampler_names(program);
     return program;
 }
 
@@ -190,7 +178,6 @@ gl_shader & polymer_pbr_standard::bind(const next::draw_item & item, const next:
     if (compiled_shader->enabled("HAS_HEIGHT_MAP"))    program.texture("s_height",    unit++, height.get(),    GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_OCCLUSION_MAP")) program.texture("s_occlusion", unit++, occlusion.get(), GL_TEXTURE_2D);
 
-    bind_frame_sampler_names(program);
     return program;
 }
 
@@ -253,8 +240,6 @@ gl_shader & polymer_pbr_bubble::bind(const next::draw_item & item, const next::d
     if (compiled_shader->enabled("HAS_NORMAL_MAP"))    program.texture("s_normal",    unit++, normal.get(),    GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_THICKNESS_MAP")) program.texture("s_thickness", unit++, thickness.get(), GL_TEXTURE_2D);
 
-    bind_frame_sampler_names(program);
-    program.uniform("u_screenResolution", float2(ctx.render_size));
     return program;
 }
 
@@ -292,8 +277,6 @@ hosek_sky_material::hosek_sky_material()
 gl_shader & hosek_sky_material::bind(const next::draw_item & item, const next::draw_context & ctx)
 {
     gl_shader & shader = program.get()->get();
-    shader.uniform("ViewProjection", ctx.view.projection * ctx.view.view);
-    shader.uniform("World", item.world);
     shader.uniform("A", data.A);
     shader.uniform("B", data.B);
     shader.uniform("C", data.C);
@@ -315,11 +298,5 @@ ibl_background_material::ibl_background_material()
 
 gl_shader & ibl_background_material::bind(const next::draw_item & item, const next::draw_context & ctx)
 {
-    float4x4 rotation = ctx.view.view;
-    rotation[3] = float4(0, 0, 0, 1);
-
-    gl_shader & shader = program.get()->get();
-    shader.uniform("u_mvp", ctx.view.projection * rotation);
-    shader.uniform("sc_ibl", 19);
-    return shader;
+    return program.get()->get();
 }

@@ -101,7 +101,8 @@ namespace polymer
         // [renderer-pbr] render a procedural sky
         monitor.watch("sky-hosek",
             base_path + "/shaders/sky_vert.glsl",
-            base_path + "/shaders/sky_hosek_frag.glsl");
+            base_path + "/shaders/sky_hosek_frag.glsl",
+            base_path + "/shaders/renderer");
 
         // [renderer-pbr] render a cubemap
         monitor.watch("cubemap",

@@ -276,7 +276,7 @@ void scene::reset(bool create_default_entities)
             directional_light_component sun_light;
             sun_light.data.direction = the_procedural_skybox.sky.get_sun_direction();
             sun_light.data.color = float3(1, 1, 1);
-            sun_light.data.amount = 1.0f;
+            sun_light.data.intensity = 1.0f;
             sun_obj.add_component(sun_light);
             base_object & created_sun = instantiate(std::move(sun_obj));
 
