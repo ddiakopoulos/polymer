@@ -13,7 +13,7 @@ Each target prints one JSON result line: name, exit_code, timed_out, png, width,
 wall_s, ok (exit 0, PNG written when expected, no [gl] error). The exe is run from a private copy
 (<exe>_capture_<sha8>.exe) so a capture never locks the file the linker writes.
 
-Gate classes (a caller such as plotter-2024's scripts/lab.py polymer applies them):
+Gate classes (a caller such as plotter-2024's scripts/lab.py polymer applies them; max_de_p99 on a row overrides the caller's limit):
   pixel  deterministic: compare to a baseline capture of the same target
   smoke  output varies run to run (unseeded random, empty canvas without input): exit 0, non-blank, no GL errors
   exit   no capture: exit code and GL errors only
@@ -31,10 +31,10 @@ TARGETS = [
     dict(name='gl-camera-trajectory', frames=10, gate='pixel'),
     dict(name='gl-bvh', frames=10, gate='pixel'),
     dict(name='gl-debug-ui', frames=10, gate='pixel'),
-    dict(name='engine-procedural-scene', frames=10, gate='pixel'),
+    dict(name='engine-procedural-scene', frames=10, gate='pixel', max_de_p99=2.0),   # sky dither seeds from pbr_renderer's wall clock (sky_hosek_frag.glsl:55)
     dict(name='engine-procedural-material', frames=10, gate='smoke', cwd='samples/engine-procedural-material'),  # reads 'assets/' in its own folder;
     # smoke: u_time is pbr_renderer's own wall clock (renderer-pbr.cpp:594), not the app's fixed timestep
-    dict(name='editor-pbr-grid', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/pbr-grid/grid.json']),
+    dict(name='editor-pbr-grid', exe='polymer-scene-editor', frames=10, gate='pixel', max_de_p99=2.0, args=['--scene', '../../assets/scenes/pbr-grid/grid.json']),   # same sky dither
     dict(name='editor-dev-room', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/dev-room/dev-room.json']),
     dict(name='2dpt-cornell', exe='2d-pathtracer', frames=64, gate='pixel', args=['--scene', '../../apps/2dpt/scenes/cornell.json']),   # progressive;
     dict(name='2dpt-prism', exe='2d-pathtracer', frames=64, gate='pixel', args=['--scene', '../../apps/2dpt/scenes/prism.json']),       # seeded by frame index
@@ -51,8 +51,10 @@ TARGETS = [
     dict(name='radiance-cascades', frames=10, gate='smoke'),                  # empty canvas until painted
     dict(name='gl-spline-2d', frames=10, gate='smoke'),                       # empty canvas until clicked
 ]
+SOURCES = {'2d-pathtracer': 'apps/2dpt', '3dgs-viewer': 'apps/3dgs-viewer', 'polymer-scene-editor': 'apps/editor', 'radiance-cascades': 'apps/radiance-cascades'}
 for t in TARGETS:
     t.setdefault('exe', t['name'])
+    t.setdefault('src', SOURCES.get(t['exe'], 'samples/' + t['exe']))   # compiled into the exe, besides libraries/
     t.setdefault('cwd', 'build/capture')
     t.setdefault('args', [])
 
@@ -61,7 +63,11 @@ RE_GL_SUMMARY = re.compile(r'\[gl\] debug summary: errors=(\d+) warnings=(\d+) d
 
 
 def private_copy(exe):
-    """One copy per binary hash next to the original (its DLLs resolve the same); older copies are removed."""
+    """One copy per binary hash next to the original (its DLLs resolve the same); older copies are removed.
+    Waits out a link in progress (an exe modified seconds ago)."""
+    for _ in range(30):
+        if time.time() - os.path.getmtime(exe) > 3: break
+        time.sleep(1)
     digest = hashlib.sha256()
     with open(exe, 'rb') as f:
         for chunk in iter(lambda: f.read(1 << 20), b''): digest.update(chunk)

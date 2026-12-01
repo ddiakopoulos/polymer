@@ -401,6 +401,7 @@ namespace gui
         // Setup time step
         double current_time = glfwGetTime();
         io.DeltaTime = data.Time > 0.0 ? (float)(current_time - data.Time) : (float)(1.0f / 60.0f);
+        if (polymer::get_app_harness_config().frames > 0) io.DeltaTime = 1.0f / 60.0f;   // a capture's FPS readout and Framerate-driven steps match every run
         data.Time = current_time;
 
         for (int i = 0; i < 3; i++)

@@ -160,7 +160,11 @@ glfw_window::glfw_window(gl_context * context, int w, int h, const std::string t
     glfwSetCursorPosCallback(window, [](GLFWwindow * window, double xpos, double ypos) { get(window).consume_cursor(xpos, ypos); });
     glfwSetScrollCallback(window, [](GLFWwindow * window, double deltaX, double deltaY) { get(window).consume_scroll(deltaX, deltaY); });
     glfwSetDropCallback(window, [](GLFWwindow * window, int count, const char * names[]) { get(window).on_drop({ names, names + count }); });
-    glfwSetWindowCloseCallback(window, [](GLFWwindow * window) { get(window).on_window_close(); });
+    glfwSetWindowCloseCallback(window, [](GLFWwindow * window)
+    {
+        if (get_app_harness_config().frames > 0) { printf("[capture] window closed by user\n"); fflush(stdout); }   // only a user close calls this
+        get(window).on_window_close();
+    });
 }
 
 glfw_window::~glfw_window()
@@ -297,12 +301,13 @@ void polymer_app::main_loop()
         if (drawn_frames == harness.frames && !harness.capture_path.empty()) write_back_buffer_png(window, harness.capture_path);
         if (!screenshotPath.empty())
         {
-            write_back_buffer_png(window, screenshotPath + "-" + make_timestamp() + ".png");
+            try { write_back_buffer_png(window, screenshotPath + "-" + make_timestamp() + ".png"); }
+            catch (const std::exception & e) { printf("%s\n", e.what()); fflush(stdout); }   // an interactive screenshot never ends the session
             screenshotPath.clear();
         }
 
         glfwSwapBuffers(window);
-        if (drawn_frames == harness.frames) glfwSetWindowShouldClose(window, 1);
+        if (harness.frames > 0 && drawn_frames == harness.frames) glfwSetWindowShouldClose(window, 1);
     }
 
     if (drawn_frames < harness.frames) throw std::runtime_error("[capture] the window closed after " + std::to_string(drawn_frames) + " of " + std::to_string(harness.frames) + " frames");
