@@ -91,6 +91,7 @@ namespace
     }
 }
 
+// operator GLuint and id() create the object on first use (a validity check allocates); operator = (GLuint &) adopts ownership of the name.
 template<typename factory_t>
 class gl_handle
 {
@@ -112,12 +113,11 @@ struct gl_buffer_factory { static void create(GLuint & x) { glCreateBuffers(1, &
 struct gl_texture_2d_factory { static void create(GLuint & x) { glCreateTextures(GL_TEXTURE_2D, 1, &x); }; static void destroy(GLuint x) { glDeleteTextures(1, &x); }; };
 struct gl_texture_3d_factory { static void create(GLuint & x) { glCreateTextures(GL_TEXTURE_3D, 1, &x); }; static void destroy(GLuint x) { glDeleteTextures(1, &x); }; };
 struct gl_texture_cube_factory { static void create(GLuint & x) { glCreateTextures(GL_TEXTURE_CUBE_MAP, 1, &x); }; static void destroy(GLuint x) { glDeleteTextures(1, &x); }; };
-struct gl_vertex_array_factory { static void create(GLuint & x) { glGenVertexArrays(1, &x); }; static void destroy(GLuint x) { glDeleteVertexArrays(1, &x); }; };
+struct gl_vertex_array_factory { static void create(GLuint & x) { glCreateVertexArrays(1, &x); }; static void destroy(GLuint x) { glDeleteVertexArrays(1, &x); }; };
 struct gl_renderbuffer_factory { static void create(GLuint & x) { glCreateRenderbuffers(1, &x); }; static void destroy(GLuint x) { glDeleteRenderbuffers(1, &x); }; };
 struct gl_framebuffer_factory { static void create(GLuint & x) { glCreateFramebuffers(1, &x); }; static void destroy(GLuint x) { glDeleteFramebuffers(1, &x); }; };
-struct gl_query_factory { static void create(GLuint & x) { glGenQueries(1, &x); }; static void destroy(GLuint x) { glDeleteQueries(1, &x); }; };
-struct gl_sampler_factory { static void create(GLuint & x) { glGenSamplers(1, &x); }; static void destroy(GLuint x) { glDeleteSamplers(1, &x); }; };
-struct gl_transform_feedback_factory { static void create(GLuint & x) { glGenTransformFeedbacks(1, &x); }; static void destroy(GLuint x) { glDeleteTransformFeedbacks(1, &x); }; };
+struct gl_sampler_factory { static void create(GLuint & x) { glCreateSamplers(1, &x); }; static void destroy(GLuint x) { glDeleteSamplers(1, &x); }; };
+struct gl_transform_feedback_factory { static void create(GLuint & x) { glCreateTransformFeedbacks(1, &x); }; static void destroy(GLuint x) { glDeleteTransformFeedbacks(1, &x); }; };
 
 typedef gl_handle<gl_buffer_factory> gl_buffer_object;
 typedef gl_handle<gl_texture_2d_factory> gl_texture_2d_object;
@@ -126,7 +126,6 @@ typedef gl_handle<gl_texture_cube_factory> gl_texture_cube_object;
 typedef gl_handle<gl_vertex_array_factory> gl_vertex_array_object;
 typedef gl_handle<gl_renderbuffer_factory> gl_renderbuffer_object;
 typedef gl_handle<gl_framebuffer_factory> gl_framebuffer_object;
-typedef gl_handle<gl_query_factory> gl_query_object;
 typedef gl_handle<gl_sampler_factory> gl_sampler_object;
 typedef gl_handle<gl_transform_feedback_factory> gl_transform_feedback_object;
 
@@ -138,9 +137,9 @@ struct gl_buffer : public gl_buffer_object
 {
     GLsizeiptr size{ 0 };
     gl_buffer() = default;
-    void set_buffer_data(const GLsizeiptr s, const GLvoid * data, const GLenum usage) { this->size = s; glNamedBufferDataEXT(*this, size, data, usage);  }
+    void set_buffer_data(const GLsizeiptr s, const GLvoid * data, const GLenum usage) { this->size = s; glNamedBufferData(*this, size, data, usage);  }
     void set_buffer_data(const std::vector<GLubyte> & bytes, const GLenum usage) { set_buffer_data(bytes.size(), bytes.data(), usage); }
-    void set_buffer_sub_data(const GLsizeiptr s, const GLintptr offset, const GLvoid * data) { glNamedBufferSubDataEXT(*this, offset, s, data);  }
+    void set_buffer_sub_data(const GLsizeiptr s, const GLintptr offset, const GLvoid * data) { glNamedBufferSubData(*this, offset, s, data);  }
     void set_buffer_sub_data(const std::vector<GLubyte> & bytes, const GLintptr offset, const GLenum usage) { set_buffer_sub_data(bytes.size(), offset, bytes.data()); }
 };
 
