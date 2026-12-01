@@ -133,15 +133,15 @@ inline void shader_gate_json_lines(polymer::scene & the_scene, const std::filesy
     std::vector<std::string> lines;
     const std::string scene_file = scene_path.filename().generic_string();
     const nlohmann::json scene_doc = nlohmann::json::parse(polymer::read_file_text(scene_path.string()));
-    for (auto & [e, obj] : the_scene.get_graph().graph_objects)
+    for (std::pair<const polymer::entity, polymer::base_object> & node : the_scene.get_graph().graph_objects)
     {
-        if (!scene_doc.contains(e.as_string())) continue;   // the debug mesh manager's entity takes a fresh guid every run
-        const std::string prefix = scene_file + "/" + e.as_string() + "/";
-        shader_gate_json_component<polymer::material_component>(lines, prefix, "@material_component", obj);
-        shader_gate_json_component<polymer::directional_light_component>(lines, prefix, "@directional_light_component", obj);
-        shader_gate_json_component<polymer::point_light_component>(lines, prefix, "@point_light_component", obj);
-        shader_gate_json_component<polymer::procedural_skybox_component>(lines, prefix, "@procedural_skybox_component", obj);
-        shader_gate_json_component<polymer::ibl_component>(lines, prefix, "@cubemap_component", obj);
+        if (!scene_doc.contains(node.first.as_string())) continue;   // the debug mesh manager's entity takes a fresh guid every run
+        const std::string prefix = scene_file + "/" + node.first.as_string() + "/";
+        shader_gate_json_component<polymer::material_component>(lines, prefix, "@material_component", node.second);
+        shader_gate_json_component<polymer::directional_light_component>(lines, prefix, "@directional_light_component", node.second);
+        shader_gate_json_component<polymer::point_light_component>(lines, prefix, "@point_light_component", node.second);
+        shader_gate_json_component<polymer::procedural_skybox_component>(lines, prefix, "@procedural_skybox_component", node.second);
+        shader_gate_json_component<polymer::ibl_component>(lines, prefix, "@cubemap_component", node.second);
     }
 
     const std::string scene_dir = scene_path.parent_path().filename().generic_string();
