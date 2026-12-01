@@ -108,6 +108,8 @@ https://github.com/mrdoob/three.js (MIT)
 Copyright © 2010-2026 three.js authors
 UnrealBloomPass, LuminosityHighPassShader and the ACESFilmicToneMapping 1/0.6 exposure scale:
 libraries/lib-gfx-gl/include/polymer-gfx-gl/post/gl-unreal-bloom.hpp, assets/shaders/bloom/
+AgXToneMapping (Sobotka's AgX in Wrensch's minimal form, with Filament's matrices, Apache 2.0; via plotter-2024
+sand_dunes, whose grade it keeps): assets/shaders/lib/tonemap.glsl
 
 https://github.com/playdeadgames/temporal (MIT)
 Copyright (c) 2015 Playdead
