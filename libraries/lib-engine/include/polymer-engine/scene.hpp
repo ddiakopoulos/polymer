@@ -29,6 +29,15 @@
 
 namespace polymer
 {
+    // The background draw items of gather_frame (scene-render.hpp): it copies the linked sky into `sky` every frame and
+    // makes `ibl_cube` on the first gather that draws the IBL (GL thread)
+    struct scene_background
+    {
+        hosek_sky_material sky;
+        ibl_background_material ibl;
+        gl_mesh ibl_cube;
+    };
+
     ///////////////
     //   scene   //
     ///////////////
@@ -56,6 +65,7 @@ namespace polymer
         std::unique_ptr<polymer::material_library> mat_library;
         std::unique_ptr<polymer::event_manager_async> event_manager;
         std::unique_ptr<polymer::asset_resolver> resolver;
+        scene_background background;
 
         void import_environment(const std::string & path);
         void export_environment(const std::string & path);

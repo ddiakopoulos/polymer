@@ -226,6 +226,8 @@ namespace polymer
             if (blendEnabled) glEnable(GL_BLEND);
             if (cullFaceEnabled) glEnable(GL_CULL_FACE);
         }
+
+        gl_mesh & mesh() { return skyMesh; }
     
         // Set in degrees. Theta = 0 - 90, Phi = 0 - 360
         void set_sun_position(float theta, float phi)
@@ -282,6 +284,8 @@ namespace polymer
         gl_hosek_sky() { recompute(turbidity, albedo, normalizedSunY); }
         gl_hosek_sky(const gl_hosek_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); }
         gl_hosek_sky & operator = (const gl_hosek_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); return *this; }
+
+        const ::detail::HosekSkyRadianceData & radiance_data() const { return data; }
 
         virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
         {

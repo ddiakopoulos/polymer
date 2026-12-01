@@ -4,6 +4,7 @@
 #define polymer_editor_renderer_gate_hpp
 
 #include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/scene-render.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 #include "gfx-gate.hpp"
@@ -18,6 +19,7 @@
 // glGet* calls and texture readbacks, plus make_draw_order and check_sampler_budget on their own. Failures print through
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
 // down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view.
+// renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 
 // GL state read inside a material's bind() or a custom draw's callback
 struct renderer_gate_observation
@@ -470,6 +472,140 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
     catch (const std::exception & e)
     {
         gfx_gate_check(tally, false, std::string("renderer: ") + e.what());
+    }
+}
+
+// The indices of the items gather_frame made for an entity: its mesh, at world pose * local scale
+inline std::vector<size_t> renderer_gate_items_of(const polymer::next::frame_input & frame, polymer::base_object & obj)
+{
+    const gl_mesh & mesh = obj.get_component<polymer::mesh_component>()->mesh.get();
+    const polymer::transform_component * xform = obj.get_component<polymer::transform_component>();
+    const float4x4 world = xform->get_world_transform().matrix() * polymer::make_scaling_matrix(xform->local_scale);
+    std::vector<size_t> found;
+    for (size_t i = 0; i < frame.items.size(); ++i) if (&frame.items[i].mesh.get() == &mesh && frame.items[i].world == world) found.push_back(i);
+    return found;
+}
+
+inline std::vector<size_t> renderer_gate_background_items(const polymer::next::frame_input & frame)
+{
+    std::vector<size_t> found;
+    for (size_t i = 0; i < frame.items.size(); ++i) if (frame.items[i].material.get().queue == polymer::next::render_queue::background) found.push_back(i);
+    return found;
+}
+
+// gather_frame (pc4-plan.md S6) on the pc4-materials fixture, the scene the shader gate imported last: items, flags,
+// backgrounds, lights and overrides, the gathered frame through the core, then an override table, the sun and the point
+// light changed in process (and restored), and the visible overload
+inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, const std::string & asset_dir)
+{
+    namespace core = polymer::next;
+    try
+    {
+        polymer::base_object * sky_obj = s.get_object(polymer::entity("e0000001-0000-0000-0000-000000000001"));
+        polymer::base_object * sun_obj = s.get_object(polymer::entity("e0000002-0000-0000-0000-000000000002"));
+        polymer::base_object * ibl_obj = s.get_object(polymer::entity("e0000003-0000-0000-0000-000000000003"));
+        polymer::base_object * point_obj = s.get_object(polymer::entity("e0000004-0000-0000-0000-000000000004"));
+        polymer::base_object * knot_obj = s.get_object(polymer::entity("e0000006-0000-0000-0000-000000000006"));
+        polymer::base_object * cube_obj = s.get_object(polymer::entity("e0000010-0000-0000-0000-000000000010"));
+        if (!sky_obj || !sun_obj || !ibl_obj || !point_obj || !knot_obj || !cube_obj)
+        {
+            gfx_gate_check(tally, false, "renderer gather: the imported scene is not the pc4-materials fixture");
+            return;
+        }
+        polymer::procedural_skybox_component & sky = *sky_obj->get_component<polymer::procedural_skybox_component>();
+        polymer::directional_light_component & sun = *sun_obj->get_component<polymer::directional_light_component>();
+        polymer::point_light_component & point = *point_obj->get_component<polymer::point_light_component>();
+        polymer::material_component & knot_material = *knot_obj->get_component<polymer::material_component>();
+
+        const polymer::render_view view = polymer::render_view_from_pose(polymer::lookat_rh(float3(0.f, 5.f, -5.f), float3(0.f, 3.5f, 0.f)), polymer::make_projection_matrix(1.3f, 16.f / 9.f, 0.01f, 24.f));
+        const core::frame_input frame = polymer::gather_frame(s, view);
+
+        size_t renderable = 0;
+        bool one_each = true;
+        bool flags = true;
+        for (std::pair<const polymer::entity, polymer::base_object> & node : s.get_graph().graph_objects)
+        {
+            const polymer::material_component * material_c = node.second.get_component<polymer::material_component>();
+            if (!material_c || !node.second.get_component<polymer::mesh_component>()) continue;
+            ++renderable;
+            const std::vector<size_t> found = renderer_gate_items_of(frame, node.second);
+            if (found.size() != 1)
+            {
+                one_each = false;
+                continue;
+            }
+            const core::draw_item & item = frame.items[found[0]];
+            if (item.cast_shadow != material_c->cast_shadow || item.receive_shadow != material_c->receive_shadow) flags = false;
+        }
+        gfx_gate_check(tally, renderable >= 6 && one_each && frame.items.size() == renderable + 2,
+                       "renderer gather: one item per entity with a material and a mesh (" + std::to_string(renderable) + "), plus 2 backgrounds (" + std::to_string(frame.items.size()) + " items)");
+        gfx_gate_check(tally, flags, "renderer gather: every item's cast_shadow and receive_shadow are its component's");
+        const std::vector<size_t> cube = renderer_gate_items_of(frame, *cube_obj);
+        const std::vector<size_t> knot_items = renderer_gate_items_of(frame, *knot_obj);
+        gfx_gate_check(tally, cube.size() == 1 && !frame.items[cube[0]].cast_shadow && knot_items.size() == 1 && frame.items[knot_items[0]].cast_shadow,
+                       "renderer gather: the flagged cube does not cast, the torus knot with the same material does");
+
+        const std::vector<size_t> backgrounds = renderer_gate_background_items(frame);
+        const float4x4 sky_world = polymer::make_translation_matrix(view.eye) * polymer::make_scaling_matrix(static_cast<float>(view.far_clip * 0.99));
+        bool sky_item = false;
+        bool ibl_item = false;
+        for (const size_t i : backgrounds)
+        {
+            const core::draw_item & item = frame.items[i];
+            if (&item.material.get() == &s.background.sky && &item.mesh.get() == &sky.sky.mesh() && item.sort_key == 0 && item.world == sky_world) sky_item = true;
+            if (&item.material.get() == &s.background.ibl && &item.mesh.get() == &s.background.ibl_cube && item.sort_key == 1 && s.background.ibl_cube.has_data()) ibl_item = true;
+        }
+        gfx_gate_check(tally, backgrounds.size() == 2 && sky_item && ibl_item, "renderer gather: the backgrounds are the sky (key 0, the largest unclipped sphere at the eye) and the force_draw IBL cube (key 1)");
+        gfx_gate_check(tally, s.background.sky.data.A == sky.sky.radiance_data().A && s.background.sky.data.Z == sky.sky.radiance_data().Z && s.background.sky.sun_direction == sky.sky.get_sun_direction(),
+                       "renderer gather: the sky material holds the sky's radiance data and sun direction");
+
+        const bool sun_ok = frame.lights.directional.size() == 1 && frame.lights.shadow_light == 0 && frame.lights.directional[0].direction == sky.sky.get_sun_direction() &&
+                            frame.lights.directional[0].color == sun.data.color && frame.lights.directional[0].intensity == sun.data.amount;
+        gfx_gate_check(tally, sun_ok, "renderer gather: one directional light, the linked sun along the sky's direction with its colour and amount, shadow_light 0");
+        const bool point_ok = frame.lights.points.size() == 1 && frame.lights.points[0].position == point.data.position && frame.lights.points[0].color == point.data.color && frame.lights.points[0].radius == point.data.radius;
+        gfx_gate_check(tally, point_ok, "renderer gather: one point light, the component's");
+        gfx_gate_check(tally, frame.ibl.irradiance != 0 && frame.ibl.radiance != 0 && frame.ibl.radiance_mips == 7, "renderer gather: the IBL probe names both cubemaps, radiance with its 7 mips");
+
+        bool no_overrides = true;
+        for (const core::draw_item & item : frame.items) if (item.overrides) no_overrides = false;
+        gfx_gate_check(tally, no_overrides, "renderer gather: no item has overrides while every override table is empty");
+
+        renderer_gate_no_gl_error();
+        core::pbr_renderer renderer(asset_dir);
+        core::renderer_settings settings;
+        settings.shadow.enabled = true;
+        const core::frame_outputs o = renderer.render(frame, settings, polymer::output_target{0, int4(0, 0, 64, 48)});
+        gfx_gate_check(tally, renderer_gate_no_gl_error() && o.display != 0 && o.render_size == int2(64, 48), "renderer gather: the gathered frame renders through the core with no GL error");
+
+        const polymer::uniform_override_t saved = knot_material.override_table;
+        knot_material.override_table.table["u_roughness"] = polymer::property<float>(0.25f);
+        const core::frame_input with_override = polymer::gather_frame(s, view);
+        size_t overridden = 0;
+        for (const core::draw_item & item : with_override.items) if (item.overrides) ++overridden;
+        const std::vector<size_t> knot = renderer_gate_items_of(with_override, *knot_obj);
+        const bool on_knot = knot.size() == 1 && with_override.items[knot[0]].overrides && &with_override.items[knot[0]].overrides->get() == &knot_material.override_table;
+        knot_material.override_table = saved;
+        gfx_gate_check(tally, overridden == 1 && on_knot, "renderer gather: a non-empty override table reaches its own item only");
+
+        sun.enabled = false;
+        const core::frame_input no_sun = polymer::gather_frame(s, view);
+        sun.enabled = true;
+        gfx_gate_check(tally, no_sun.lights.directional.empty() && no_sun.lights.shadow_light == -1 && renderer_gate_background_items(no_sun).size() == 2,
+                       "renderer gather: with the sun disabled, no directional light, shadow_light -1, the sky still drawn");
+
+        point.enabled = false;
+        const core::frame_input no_point = polymer::gather_frame(s, view);
+        point.enabled = true;
+        gfx_gate_check(tally, no_point.lights.points.empty() && no_point.lights.directional.size() == 1, "renderer gather: with the point light disabled, no point light");
+
+        const core::frame_input visible = polymer::gather_frame(s, view, {cube_obj->get_entity(), ibl_obj->get_entity()});
+        gfx_gate_check(tally, visible.items.size() == 3 && renderer_gate_items_of(visible, *cube_obj).size() == 1 && renderer_gate_background_items(visible).size() == 2 &&
+                       visible.lights.directional.size() == 1 && visible.lights.points.size() == 1,
+                       "renderer gather: the visible overload takes items from the list only (the cube; the IBL entity has none), lights and backgrounds from the scene");
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("renderer gather: ") + e.what());
     }
 }
 

@@ -26,7 +26,8 @@
 // program and every material variant (the define sets of material.cpp's resolve_variants). Prints one line per
 // failure and `[shader-gate] N passed, M failed`; true when nothing failed. Before it, the editor's main prints
 // shader_gate_json_lines for each tracked scene (print-only, outside the tally). The renderer gate (renderer-gate.hpp)
-// runs last, prints its own `[shader-gate] renderer: R passed, F failed` and is counted in N and M.
+// runs last, with the gather checks on the scene the editor imported last (pc4-materials), prints its own
+// `[shader-gate] renderer: R passed, F failed` and is counted in N and M.
 
 struct shader_gate_tally
 {
@@ -167,7 +168,7 @@ inline void shader_gate_json_lines(polymer::scene & the_scene, const std::filesy
     std::fflush(stdout);
 }
 
-inline bool run_shader_gate(const std::filesystem::path & fixture_dir)
+inline bool run_shader_gate(const std::filesystem::path & fixture_dir, polymer::scene & fixture_scene)
 {
     shader_gate_tally tally;
     shader_gate_assembler(tally, fixture_dir);
@@ -186,6 +187,7 @@ inline bool run_shader_gate(const std::filesystem::path & fixture_dir)
 
     gfx_gate_tally renderer;
     run_renderer_gate(renderer, polymer::global_asset_dir::get()->get_asset_dir());
+    renderer_gate_gather(renderer, fixture_scene, polymer::global_asset_dir::get()->get_asset_dir());
     std::printf("[shader-gate] renderer: %u passed, %u failed\n", renderer.passed, renderer.failed);
     tally.passed += renderer.passed;
     tally.failed += renderer.failed;

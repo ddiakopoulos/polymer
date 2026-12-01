@@ -18,6 +18,16 @@ inline void bind_frame_sampler_names(gl_shader & program)
     program.uniform("s_sceneDepth", 22);
 }
 
+// The sky and IBL backdrop draw behind everything, as the old renderer's skybox pass did
+inline void set_background_raster(next::base_material & material)
+{
+    material.queue = next::render_queue::background;
+    material.raster.cull = cull_mode::none;
+    material.raster.depth_test = false;
+    material.raster.depth_write = false;
+    material.cast_shadows = false;
+}
+
 //////////////////////////
 //   Default Material   //
 //////////////////////////
@@ -480,4 +490,48 @@ void polymer_pbr_bubble::use()
 {
     resolve_variants();
     compiled_shader->shader.bind();
+}
+
+//////////////////////////////
+//   Background Materials   //
+//////////////////////////////
+
+hosek_sky_material::hosek_sky_material()
+{
+    set_background_raster(*this);
+}
+
+gl_shader & hosek_sky_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    gl_shader & shader = program.get()->get();
+    shader.uniform("ViewProjection", ctx.view.projection * ctx.view.view);
+    shader.uniform("World", item.world);
+    shader.uniform("A", data.A);
+    shader.uniform("B", data.B);
+    shader.uniform("C", data.C);
+    shader.uniform("D", data.D);
+    shader.uniform("E", data.E);
+    shader.uniform("F", data.F);
+    shader.uniform("G", data.G);
+    shader.uniform("H", data.H);
+    shader.uniform("I", data.I);
+    shader.uniform("Z", data.Z);
+    shader.uniform("SunDirection", sun_direction);
+    return shader;
+}
+
+ibl_background_material::ibl_background_material()
+{
+    set_background_raster(*this);
+}
+
+gl_shader & ibl_background_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+{
+    float4x4 rotation = ctx.view.view;
+    rotation[3] = float4(0, 0, 0, 1);
+
+    gl_shader & shader = program.get()->get();
+    shader.uniform("u_mvp", ctx.view.projection * rotation);
+    shader.uniform("sc_ibl", 19);
+    return shader;
 }

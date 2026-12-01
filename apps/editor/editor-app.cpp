@@ -872,7 +872,7 @@ IMPLEMENT_MAIN(int argc, char * argv[])
                     app.import_scene(scenes + file);
                     shader_gate_json_lines(app.the_scene, scenes + file);
                 }
-                return run_shader_gate("shader-gate-fixtures") ? EXIT_SUCCESS : EXIT_FAILURE;
+                return run_shader_gate("shader-gate-fixtures", app.the_scene) ? EXIT_SUCCESS : EXIT_FAILURE;   // pc4-materials, imported last
             }
             if (std::string(argv[i]) == "--gfx-gate") return run_gfx_gate() ? EXIT_SUCCESS : EXIT_FAILURE;
         }

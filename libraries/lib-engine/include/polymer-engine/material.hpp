@@ -14,6 +14,7 @@
 #include "polymer-engine/ecs/typeid.hpp"
 #include "polymer-engine/renderer/uniform-override.hpp"
 #include "polymer-engine/renderer/base-material.hpp"
+#include "polymer-engine/renderer/renderer-procedural-sky.hpp"
 
 #include "nlohmann/json.hpp"
 
@@ -343,6 +344,35 @@ namespace polymer
             catch (const std::exception & e) { log::get()->import_log->info("{} not found in json", e.what()); }
         });
     }
+
+    //////////////////////////////
+    //   background materials   //
+    //////////////////////////////
+
+    // The scene's sky and IBL backdrop as background-queue draw items (scene_background, filled by gather_frame). Not
+    // library materials: they derive from next::base_material only. Raster: cull none, no depth test or write, opaque.
+
+    class hosek_sky_material final : public next::base_material
+    {
+        shader_handle program{"sky-hosek"};
+
+    public:
+
+        ::detail::HosekSkyRadianceData data;
+        float3 sun_direction = {0.f, 1.f, 0.f};
+        hosek_sky_material();
+        gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override;
+    };
+
+    class ibl_background_material final : public next::base_material
+    {
+        shader_handle program{"cubemap"};
+
+    public:
+
+        ibl_background_material();
+        gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override;   // samples the frame's radiance on unit 19
+    };
 
     template<class F> void visit_subclasses(base_material * p, F f)
     {
