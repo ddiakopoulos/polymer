@@ -102,6 +102,7 @@ void sample_engine_procedural_scene::on_draw()
 
     int width, height;
     glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0) return;
 
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
     next::frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));

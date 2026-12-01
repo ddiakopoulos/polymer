@@ -176,6 +176,7 @@ void sample_engine_performance::on_draw()
 
     int width, height;
     glfwGetWindowSize(window, &width, &height);
+    if (width <= 0 || height <= 0) return;
 
     imgui->begin_frame();
 
