@@ -1,6 +1,6 @@
 #include "renderer_common.glsl"
 
-layout(triangles, invocations = 4) in; // one for each cascade
+layout(triangles, invocations = NUM_CASCADES) in; // one for each cascade
 layout(triangle_strip, max_vertices = 3) out;
 
 uniform mat4 u_cascadeViewMatrixArray[NUM_CASCADES];
