@@ -10,8 +10,10 @@
 
 #include "polymer-engine/ecs/core-ecs.hpp"
 #include "polymer-engine/scene.hpp"
+#include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/renderer/renderer-util.hpp"
+#include "polymer-engine/renderer/renderer-core.hpp"
 
 using namespace polymer;
 
@@ -23,8 +25,10 @@ struct sample_engine_procedural_material final : public polymer_app
     std::unique_ptr<gl_shader_monitor> shader_monitor;
     std::unique_ptr<simple_texture_view> fullscreen_surface;
 
-    render_payload payload;
     scene the_scene;
+    next::pbr_renderer renderer{"../../assets"};
+    next::renderer_settings settings;
+    double elapsed_s = 0.0;
 
     sample_engine_procedural_material();
     ~sample_engine_procedural_material();
@@ -86,40 +90,12 @@ sample_engine_procedural_material::sample_engine_procedural_material() : polymer
         mat_comp->material = ikeda_material_handle;
     }
 
-    // Assemble render component from base_object
-    auto assemble_render_component = [](base_object & obj) {
-        render_component r;
-        if (auto * xform = obj.get_component<transform_component>()) r.world_matrix = xform->get_world_transform().matrix();
-        if (auto * mesh = obj.get_component<mesh_component>()) r.mesh = mesh;
-        if (auto * mat = obj.get_component<material_component>()) r.material = mat;
-        return r;
-    };
-    payload.render_components.push_back(assemble_render_component(icosa));
-
     cam.look_at({ 0, 0, 2 }, { 0, 0.1f, 0 });
     flycam.set_camera(&cam);
 
-    // Find IBL cubemap and procedural skybox components
-    for (auto & [e, obj] : the_scene.get_graph().graph_objects)
-    {
-        if (auto * cubemap = obj.get_component<ibl_component>())
-        {
-            payload.ibl_cubemap = cubemap;
-        }
-    }
-
-    for (auto & [e, obj] : the_scene.get_graph().graph_objects)
-    {
-        if (auto * proc_skybox = obj.get_component<procedural_skybox_component>())
-        {
-            payload.procedural_skybox = proc_skybox;
-            base_object & sun_obj = the_scene.get_graph().get_object(proc_skybox->sun_directional_light);
-            if (auto * sunlight = sun_obj.get_component<directional_light_component>())
-            {
-                payload.sunlight = sunlight;
-            }
-        }
-    }
+    // The old pbr_renderer defaults: cascaded shadows at 4096, the tonemap pass on (exposure 1, gamma 2.2, ACES)
+    settings.shadow.enabled = true;
+    settings.shadow.resolution = 4096;
 
     the_scene.resolver->add_search_path("../../assets/");
     the_scene.resolver->add_search_path("assets/");
@@ -141,6 +117,7 @@ void sample_engine_procedural_material::on_update(const app_update_event & e)
     glfwGetWindowSize(window, &width, &height);
     flycam.update(e.timestep_ms);
     shader_monitor->poll();
+    elapsed_s = e.elapsed_s;
 }
 
 void sample_engine_procedural_material::on_draw()
@@ -150,14 +127,10 @@ void sample_engine_procedural_material::on_draw()
     int width, height;
     glfwGetWindowSize(window, &width, &height);
 
-    const uint32_t viewIndex = 0;
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
-    const float4x4 viewMatrix = cam.get_view_matrix();
-    const float4x4 viewProjectionMatrix = projectionMatrix * viewMatrix;
-
-    payload.views.clear();
-    payload.views.emplace_back(view_data(viewIndex, cam.pose, projectionMatrix));
-    the_scene.get_renderer()->render_frame(payload);
+    next::frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
+    frame.time = static_cast<float>(elapsed_s);
+    const next::frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
 
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -166,7 +139,7 @@ void sample_engine_procedural_material::on_draw()
     glEnable(GL_CULL_FACE);
     glEnable(GL_DEPTH_TEST);
 
-    fullscreen_surface->draw(the_scene.get_renderer()->get_color_texture(viewIndex));
+    fullscreen_surface->draw(outputs.display);
 
     gl_check_error(__FILE__, __LINE__);
 

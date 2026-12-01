@@ -32,8 +32,7 @@ TARGETS = [
     dict(name='gl-bvh', frames=10, gate='pixel'),
     dict(name='gl-debug-ui', frames=10, gate='pixel'),
     dict(name='engine-procedural-scene', frames=10, gate='pixel'),
-    dict(name='engine-procedural-material', frames=10, gate='smoke', cwd='samples/engine-procedural-material'),  # reads 'assets/' in its own folder;
-    # smoke: u_time is pbr_renderer's own wall clock (renderer-pbr.cpp:594), not the app's fixed timestep
+    dict(name='engine-procedural-material', frames=10, gate='pixel', cwd='samples/engine-procedural-material'),  # reads 'assets/' in its own folder
     dict(name='editor-pbr-grid', exe='polymer-scene-editor', frames=10, gate='pixel', max_de_p99=2.0, args=['--scene', '../../assets/scenes/pbr-grid/grid.json']),   # sky dither seeds from pbr_renderer's wall clock (sky_hosek_frag.glsl:55)
     dict(name='editor-dev-room', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/dev-room/dev-room.json']),
     dict(name='editor-pc4-materials', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/pc4-materials/pc4-materials.json']),
