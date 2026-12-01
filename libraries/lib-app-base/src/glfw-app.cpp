@@ -4,6 +4,7 @@
 #include "polymer-core/util/timestamp.hpp"
 #include "polymer-core/math/math-spatial.hpp"
 #include "polymer-gfx-gl/gl-api.hpp"
+#include "polymer-gfx-gl/gl-debug.hpp"
 
 #include "stb/stb_image_write.h"
 
@@ -103,6 +104,13 @@ glfw_window::glfw_window(gl_context * context, int w, int h, const std::string t
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_FALSE);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
+#ifdef _DEBUG
+    const bool gl_debug = true;
+#else
+    const bool gl_debug = get_gl_debug_config().enabled;
+#endif
+    glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, gl_debug ? GL_TRUE : GL_FALSE);   // read at window creation; hints persist, so set both ways
+
     glfwSetErrorCallback([](int err, const char* desc) {
         printf("glfw error - %i, desc: %s\n", err, desc);
     });
@@ -112,11 +120,7 @@ glfw_window::glfw_window(gl_context * context, int w, int h, const std::string t
 
     glfwMakeContextCurrent(window);
 
-#ifdef _DEBUG
-    glEnable(GL_DEBUG_OUTPUT);
-    glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
-    glDebugMessageCallback(&gl_debug_callback, nullptr);
-#endif
+    if (gl_debug) install_gl_debug_output();
 
     glfwSetWindowUserPointer(window, this);
     glfwSetWindowFocusCallback(window, [](GLFWwindow * window, int focused) { get(window).on_window_focus(!!focused); });

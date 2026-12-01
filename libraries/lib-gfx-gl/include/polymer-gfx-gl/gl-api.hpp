@@ -20,8 +20,6 @@
 
 namespace
 {
-    static bool gEnableGLDebugOutputErrorBreakpoints = false;
-
     inline void has_gl_extension(std::vector<std::pair<std::string, bool>> & extension_list)
     {
         int numExtensions = 0;
@@ -61,60 +59,11 @@ namespace
         glDeleteShader(shader);
     }
 
-    std::string gl_src_to_str(GLenum source)
-    {
-        switch (source)
-        {
-        case GL_DEBUG_SOURCE_WINDOW_SYSTEM: return "WINDOW_SYSTEM";
-        case GL_DEBUG_SOURCE_SHADER_COMPILER: return "SHADER_COMPILER";
-        case GL_DEBUG_SOURCE_THIRD_PARTY: return "THIRD_PARTY";
-        case GL_DEBUG_SOURCE_APPLICATION: return "APPLICATION";
-        case GL_DEBUG_SOURCE_OTHER: return "OTHER";
-        case GL_DEBUG_SOURCE_API: return "API";
-        default: return "UNKNOWN";
-        }
-    }
-
-    std::string gl_enum_to_str(GLenum type)
-    {
-        switch (type)
-        {
-        case GL_DEBUG_TYPE_ERROR: return "ERROR";
-        case GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR: return "DEPRECATION";
-        case GL_DEBUG_TYPE_UNDEFINED_BEHAVIOR: return "UNDEFINED_BEHAVIOR";
-        case GL_DEBUG_TYPE_PORTABILITY: return "PORTABILITY";
-        case GL_DEBUG_TYPE_PERFORMANCE: return "PERFORMANCE";
-        case GL_DEBUG_TYPE_OTHER: return "OTHER";
-        default: return "UNKNOWN";
-        }
-    }
-
-    std::string gl_severity_to_str(GLenum severity)
-    {
-        switch (severity)
-        {
-        case GL_DEBUG_SEVERITY_LOW: return "LOW";
-        case GL_DEBUG_SEVERITY_MEDIUM: return "MEDIUM";
-        case GL_DEBUG_SEVERITY_HIGH: return "HIGH";
-        default: return "UNKNOWN";
-        }
-    }
-
-    static void __stdcall gl_debug_callback(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const GLchar * message, const void * userParam)
-    {
-        if (type != GL_DEBUG_TYPE_ERROR) return;
-        auto sourceStr = gl_src_to_str(source);
-        auto typeStr = gl_enum_to_str(type);
-        auto severityStr = gl_severity_to_str(severity);
-        std::cout << "gl_debug_callback: " << sourceStr << ", " << severityStr << ", " << typeStr << " , " << id << ", " << message << std::endl;
-        if ((type == GL_DEBUG_TYPE_ERROR) && (gEnableGLDebugOutputErrorBreakpoints)) __debugbreak();
-    }
-
     inline void gl_check_error(const char * file, int32_t line)
     {
 #if defined(_DEBUG) || defined(DEBUG)
-        GLint error = glGetError();
-        if (error)
+        // glGetError returns one flag per call; drain them all so the next check starts clean
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
         {
             const char * errorStr = 0;
             switch (error)
@@ -126,7 +75,6 @@ namespace
             default: errorStr = "unknown error"; break;
             }
             printf("GL error : %s, line %d : %s\n", file, line, errorStr);
-            error = 0;
         }
 #endif
     }

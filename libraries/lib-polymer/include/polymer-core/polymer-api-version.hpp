@@ -3,11 +3,13 @@
 #ifndef polymer_api_version_hpp
 #define polymer_api_version_hpp
 
-// The API version clients build against. Bump it in every commit that breaks a client
-// (renamed or removed types, changed signatures or behavior a client relies on), and
-// land that commit together with the matching client change. Additive changes keep it.
+// The API version clients build against. Bump it in every commit a client must have: a
+// breaking change (renamed or removed types, changed signatures or behavior a client relies
+// on), or an addition a client starts to use (a new header, symbol or behavior). Land it
+// together with the matching client change. Additions no client uses yet keep it.
 // plotter-2024 checks it at configure time (CMakeLists.txt parses the #define below)
 // and at compile time (static_assert in src/main.cpp).
-#define POLYMER_API_VERSION 1
+// History: 2 = polymer-gfx-gl/gl-debug.hpp (runtime GL debug output).
+#define POLYMER_API_VERSION 2
 
 #endif // end polymer_api_version_hpp
