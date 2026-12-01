@@ -36,6 +36,8 @@ TARGETS = [
     # smoke: u_time is pbr_renderer's own wall clock (renderer-pbr.cpp:594), not the app's fixed timestep
     dict(name='editor-pbr-grid', exe='polymer-scene-editor', frames=10, gate='pixel', max_de_p99=2.0, args=['--scene', '../../assets/scenes/pbr-grid/grid.json']),   # same sky dither
     dict(name='editor-dev-room', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/dev-room/dev-room.json']),
+    dict(name='editor-pc4-materials', exe='polymer-scene-editor', frames=10, gate='pixel', args=['--scene', '../../assets/scenes/pc4-materials/pc4-materials.json']),
+    # PC4 fixture: PBR (textured, two-sided open dome), Phong, bubble, cast_shadow false; IBL force_draw covers the sky dither
     dict(name='2dpt-cornell', exe='2d-pathtracer', frames=64, gate='pixel', args=['--scene', '../../apps/2dpt/scenes/cornell.json']),   # progressive;
     dict(name='2dpt-prism', exe='2d-pathtracer', frames=64, gate='pixel', args=['--scene', '../../apps/2dpt/scenes/prism.json']),       # seeded by frame index
     dict(name='waterfall-fft', frames=16, gate='pixel'),                      # idle mesh; TAA jitter by frame index

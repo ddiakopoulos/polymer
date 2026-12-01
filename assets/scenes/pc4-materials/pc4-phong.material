@@ -1,0 +1,29 @@
+{
+    "@polymer_blinn_phong_standard": {
+        "blend_factor": "",
+        "cast_shadows": true,
+        "depth_read": true,
+        "depth_write": true,
+        "diffuse_color": {
+            "x": 0.75,
+            "y": 0.25,
+            "z": 0.125
+        },
+        "diffuse_handle": "",
+        "double_sided": false,
+        "normal_handle": "",
+        "opacity": 1.0,
+        "program_handle": "phong-forward-lighting",
+        "specular_color": {
+            "x": 1.0,
+            "y": 1.0,
+            "z": 1.0
+        },
+        "specular_shininess": 32.0,
+        "specular_strength": 0.5,
+        "texcoord_scale": {
+            "x": 1.0,
+            "y": 1.0
+        }
+    }
+}

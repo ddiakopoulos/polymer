@@ -1,0 +1,33 @@
+{
+    "@polymer_pbr_bubble": {
+        "blend_factor": "alpha",
+        "cast_shadows": false,
+        "depth_read": true,
+        "depth_write": false,
+        "double_sided": true,
+        "normal_handle": "",
+        "opacity": 1.0,
+        "program_handle": "bubble-forward-lighting",
+        "thickness_handle": "",
+        "u_absorptionDistance": 0.25,
+        "u_filmIor": 1.3,
+        "u_filmThicknessNm": 400.0,
+        "u_ior": 1.15,
+        "u_iridescenceNoiseScale": 4.0,
+        "u_iridescenceNoiseSpeed": 0.0,
+        "u_iridescenceStrength": 1.0,
+        "u_normalStrength": 1.0,
+        "u_refractionScale": 0.05,
+        "u_roughness": 0.5,
+        "u_texCoordScale": {
+            "x": 1.0,
+            "y": 1.0
+        },
+        "u_tintColor": {
+            "x": 0.95,
+            "y": 0.98,
+            "z": 1.0
+        },
+        "u_transmission": 0.25
+    }
+}

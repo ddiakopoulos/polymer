@@ -863,7 +863,16 @@ IMPLEMENT_MAIN(int argc, char * argv[])
         scene_editor_app app;
         for (int i = 1; i < argc; ++i)
         {
-            if (std::string(argv[i]) == "--shader-gate") return run_shader_gate("shader-gate-fixtures") ? EXIT_SUCCESS : EXIT_FAILURE;
+            if (std::string(argv[i]) == "--shader-gate")
+            {
+                const std::string scenes = global_asset_dir::get()->get_asset_dir() + "/scenes/";
+                for (const char * file : {"dev-room/dev-room.json", "material-test/material-test.json", "pbr-grid/grid.json", "pc4-materials/pc4-materials.json"})
+                {
+                    app.import_scene(scenes + file);
+                    shader_gate_json_lines(app.the_scene, scenes + file);
+                }
+                return run_shader_gate("shader-gate-fixtures") ? EXIT_SUCCESS : EXIT_FAILURE;
+            }
             if (std::string(argv[i]) == "--gfx-gate") return run_gfx_gate() ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         if (polymer::get_app_harness_config().frames > 0) app.show_imgui = false;   // a capture gates the viewport; the panels show live timings

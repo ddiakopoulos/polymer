@@ -6,17 +6,24 @@
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/shader.hpp"
+#include "polymer-engine/material.hpp"
+#include "polymer-engine/object.hpp"
+#include "polymer-engine/scene.hpp"
+#include "polymer-core/util/file-io.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // The shader gate (RENDERER_REVIEW.md §6, PC3), run by `polymer-scene-editor --shader-gate` once the editor has
 // registered every shader: the assembler's rules on fixture files, then the default variant of every registered
 // program and every material variant (the define sets of material.cpp's resolve_variants). Prints one line per
-// failure and `[shader-gate] N passed, M failed`; true when nothing failed.
+// failure and `[shader-gate] N passed, M failed`; true when nothing failed. Before it, the editor's main prints
+// shader_gate_json_lines for each tracked scene (print-only, outside the tally).
 
 struct shader_gate_tally
 {
@@ -97,6 +104,64 @@ inline void shader_gate_variants(shader_gate_tally & tally, const std::string & 
         try { shader_gate_check(tally, asset->get_variant(defines)->shader.handle() != 0, label); }
         catch (const std::exception & e) { shader_gate_check(tally, false, label + ": " + e.what()); }
     }
+}
+
+inline std::string shader_gate_json_hash(const nlohmann::json & j)
+{
+    char hex[16];
+    std::snprintf(hex, sizeof(hex), "%08x", polymer::poly_hash_fnv1a(j.dump()));
+    return hex;
+}
+
+template<typename T>
+inline void shader_gate_json_component(std::vector<std::string> & lines, const std::string & prefix, const char * key, polymer::base_object & obj)
+{
+    if (T * component = obj.get_component<T>()) lines.push_back(prefix + key + " " + shader_gate_json_hash(nlohmann::json(*component)));
+}
+
+// One `[shader-gate] json <name> <fnv1a32>` line, sorted, for every material, light, sky and IBL component of the
+// imported scene (<scene file>/<entity>/<component>) and for every .material file beside it, as the library loaded
+// it (<scene dir>/<file>). It hashes to_json(from_json(x)), not file bytes: PC4's S4 and S12 diff these lines against
+// S1's log, so a field or default that stops round-tripping shows. Call it right after the scene's import (an import
+// resets the scene and its material library).
+inline void shader_gate_json_lines(polymer::scene & the_scene, const std::filesystem::path & scene_path)
+{
+    std::vector<std::string> lines;
+    const std::string scene_file = scene_path.filename().generic_string();
+    const nlohmann::json scene_doc = nlohmann::json::parse(polymer::read_file_text(scene_path.string()));
+    for (auto & [e, obj] : the_scene.get_graph().graph_objects)
+    {
+        if (!scene_doc.contains(e.as_string())) continue;   // the debug mesh manager's entity takes a fresh guid every run
+        const std::string prefix = scene_file + "/" + e.as_string() + "/";
+        shader_gate_json_component<polymer::material_component>(lines, prefix, "@material_component", obj);
+        shader_gate_json_component<polymer::directional_light_component>(lines, prefix, "@directional_light_component", obj);
+        shader_gate_json_component<polymer::point_light_component>(lines, prefix, "@point_light_component", obj);
+        shader_gate_json_component<polymer::procedural_skybox_component>(lines, prefix, "@procedural_skybox_component", obj);
+        shader_gate_json_component<polymer::ibl_component>(lines, prefix, "@cubemap_component", obj);
+    }
+
+    const std::string scene_dir = scene_path.parent_path().filename().generic_string();
+    for (const std::filesystem::directory_entry & entry : std::filesystem::directory_iterator(scene_path.parent_path()))
+    {
+        if (entry.path().extension() != ".material") continue;
+        const std::string name = scene_dir + "/" + entry.path().filename().generic_string();
+        const std::map<std::string, polymer::material_library::material_instance>::iterator instance = the_scene.mat_library->instances.find(entry.path().stem().string());
+        if (instance == the_scene.mat_library->instances.end())
+        {
+            lines.push_back(name + " not-loaded");
+            continue;
+        }
+        nlohmann::json doc;   // as material_library::export_material writes it
+        polymer::visit_subclasses(instance->second.instance.get(), [&doc](const char *, auto * material)
+        {
+            if (material) doc[std::string("@") + polymer::get_typename<std::remove_pointer_t<decltype(material)>>()] = *material;
+        });
+        lines.push_back(name + " " + shader_gate_json_hash(doc));
+    }
+
+    std::sort(lines.begin(), lines.end());
+    for (const std::string & line : lines) std::printf("[shader-gate] json %s\n", line.c_str());
+    std::fflush(stdout);
 }
 
 inline bool run_shader_gate(const std::filesystem::path & fixture_dir)

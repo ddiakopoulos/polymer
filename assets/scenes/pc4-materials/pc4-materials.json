@@ -1,0 +1,391 @@
+{
+    "e0000001-0000-0000-0000-000000000001": {
+        "@identifier_component": {
+            "id": "procedural-skybox"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                }
+            },
+            "local_scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "parent": ""
+        },
+        "@procedural_skybox_component": {
+            "procedural_skybox": {
+                "albedo": 0.10000000149011612,
+                "normalized_sun_y": 1.149999976158142,
+                "sun_position_theta_phi": {
+                    "x": 0.8726646304130554,
+                    "y": 1.919862151145935
+                },
+                "turbidity": 4.0
+            },
+            "sun_directional_light": "e0000002-0000-0000-0000-000000000002"
+        }
+    },
+    "e0000002-0000-0000-0000-000000000002": {
+        "@directional_light_component": {
+            "amount": 1.0,
+            "color": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "direction": {
+                "x": 0.604022741317749,
+                "y": 0.7660444378852844,
+                "z": -0.21984626352787018
+            },
+            "enabled": true
+        },
+        "@identifier_component": {
+            "id": "procedural-skybox-sun"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                }
+            },
+            "local_scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "parent": ""
+        }
+    },
+    "e0000003-0000-0000-0000-000000000003": {
+        "@cubemap_component": {
+            "force_draw": true,
+            "ibl_irradiance_cubemap": "default-irradiance-cubemap",
+            "ibl_radiance_cubemap": "default-radiance-cubemap"
+        },
+        "@identifier_component": {
+            "id": "ibl-cubemap"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                }
+            },
+            "local_scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "parent": ""
+        }
+    },
+    "e0000004-0000-0000-0000-000000000004": {
+        "@identifier_component": {
+            "id": "pc4-point-light"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 2.5,
+                    "z": -1.5
+                }
+            },
+            "local_scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "parent": ""
+        },
+        "@point_light_component": {
+            "color": {
+                "x": 1.0,
+                "y": 0.75,
+                "z": 0.5
+            },
+            "enabled": true,
+            "position": {
+                "x": 0.0,
+                "y": 2.5,
+                "z": -1.5
+            },
+            "radius": 6.0
+        }
+    },
+    "e0000005-0000-0000-0000-000000000005": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "cube-uniform",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-floor"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": -0.09,
+                    "z": 0.5
+                }
+            },
+            "local_scale": {
+                "x": 5.0,
+                "y": 0.1,
+                "z": 4.0
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": true,
+            "material_handle": "pc4-floor",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "cube-uniform"
+        }
+    },
+    "e0000006-0000-0000-0000-000000000006": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "torus-knot",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-torus-knot"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 1.25,
+                    "z": 1.0
+                }
+            },
+            "local_scale": {
+                "x": 1.25,
+                "y": 1.25,
+                "z": 1.25
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": true,
+            "material_handle": "pc4-textured",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "torus-knot"
+        }
+    },
+    "e0000007-0000-0000-0000-000000000007": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "sphere-uniform",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-bubble"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 0.0,
+                    "y": 2.125,
+                    "z": -0.5
+                }
+            },
+            "local_scale": {
+                "x": 0.5,
+                "y": 0.5,
+                "z": 0.5
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": true,
+            "material_handle": "pc4-bubble",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "sphere-uniform"
+        }
+    },
+    "e0000008-0000-0000-0000-000000000008": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "sphere-uniform",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-phong-sphere"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 3.25,
+                    "y": 0.875,
+                    "z": 2.25
+                }
+            },
+            "local_scale": {
+                "x": 0.875,
+                "y": 0.875,
+                "z": 0.875
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": true,
+            "material_handle": "pc4-phong",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "sphere-uniform"
+        }
+    },
+    "e0000009-0000-0000-0000-000000000009": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "dome",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-open-dome"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 0.9063077870366499,
+                    "x": 0.42261826174069944,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": -3.0,
+                    "y": 1.0,
+                    "z": 0.75
+                }
+            },
+            "local_scale": {
+                "x": 1.0,
+                "y": 1.0,
+                "z": 1.0
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": true,
+            "material_handle": "pc4-two-sided",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "dome"
+        }
+    },
+    "e0000010-0000-0000-0000-000000000010": {
+        "@geometry_component": {
+            "cpu_mesh_handle": "cube-uniform",
+            "cpu_mesh_proxy_handle": "",
+            "is_static": true
+        },
+        "@identifier_component": {
+            "id": "pc4-no-cast-cube"
+        },
+        "@local_transform_component": {
+            "local_pose": {
+                "orientation": {
+                    "w": 1.0,
+                    "x": 0.0,
+                    "y": 0.0,
+                    "z": 0.0
+                },
+                "position": {
+                    "x": 2.25,
+                    "y": 0.5,
+                    "z": -0.5
+                }
+            },
+            "local_scale": {
+                "x": 0.5,
+                "y": 0.5,
+                "z": 0.5
+            },
+            "parent": ""
+        },
+        "@material_component": {
+            "cast_shadow": false,
+            "material_handle": "pc4-textured",
+            "receive_shadow": true,
+            "uniform_overrides": null
+        },
+        "@mesh_component": {
+            "gpu_mesh_handle": "cube-uniform"
+        }
+    }
+}
