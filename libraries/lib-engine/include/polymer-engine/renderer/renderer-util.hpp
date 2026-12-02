@@ -79,12 +79,6 @@ namespace polymer
             base_path + "/shaders/renderer/wireframe_frag.glsl",
             base_path + "/shaders/renderer/wireframe_geom.glsl",
             base_path + "/shaders/renderer");
-        
-        // [utility] render a single unlit diffuse texture (currently for imgui surfaces)
-        monitor.watch("unlit-texture",
-            base_path + "/shaders/renderer/renderer_vert.glsl",
-            base_path + "/shaders/renderer/unlit_texture_frag.glsl",
-            base_path + "/shaders/renderer");
 
         // [renderer-pbr] render a procedural sky
         monitor.watch("sky-hosek",
