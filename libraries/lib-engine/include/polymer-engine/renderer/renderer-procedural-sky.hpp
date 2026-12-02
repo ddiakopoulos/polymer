@@ -67,23 +67,6 @@ namespace detail
         polymer::float3 chi = (1.f + cos_gamma * cos_gamma) / pow(1.f + H * H - 2.f * cos_gamma * H, polymer::float3(1.5f));
         return (1.f + A * exp(B / (cos_theta + 0.01f))) * (C + D * exp(E * gamma) + F * (cos_gamma * cos_gamma) + G * chi + I * (float) sqrt(std::max(0.f, cos_theta)));
     }
-    
-    inline float perez(float theta, float gamma, float A, float B, float C, float D, float E)
-    {
-        return (1.f + A * exp(B / (cos(theta) + 0.01))) * (1.f + C * exp(D * gamma) + E * cos(gamma) * cos(gamma));
-    }
-    
-    inline float zenith_luminance(float sunTheta, float turbidity)
-    {
-        float chi = (4.f / 9.f - turbidity / 120) * (POLYMER_PI - 2 * sunTheta);
-        return (4.0453 * turbidity - 4.9710) * tan(chi) - 0.2155 * turbidity + 2.4192;
-    }
-    
-    inline float zenith_chromacity(const polymer::float4 & c0, const polymer::float4 & c1, const polymer::float4 & c2, float sunTheta, float turbidity)
-    {
-        polymer::float4 thetav = polymer::float4(sunTheta * sunTheta * sunTheta, sunTheta * sunTheta, sunTheta, 1);
-        return dot(polymer::float3(turbidity * turbidity, turbidity, 1), polymer::float3(dot(thetav, c0), dot(thetav, c1), dot(thetav, c2)));
-    }
 
     // An Analytic Model for Full Spectral Sky-Dome Radiance (Lukas Hosek, Alexander Wilkie)
     struct HosekSkyRadianceData
@@ -91,14 +74,6 @@ namespace detail
         float3 A, B, C, D, E, F, G, H, I;
         float3 Z;
         static HosekSkyRadianceData compute(float3 sun_direction, float turbidity, float albedo, float normalizedSunY);
-    };
-    
-    // A Practical Analytic Model for Daylight (A. J. Preetham, Peter Shirley, Brian Smits)
-    struct PreethamSkyRadianceData
-    {
-        float3 A, B, C, D, E;
-        float3 Z;
-        static PreethamSkyRadianceData compute(float3 sun_direction, float turbidity, float albedo, float normalizedSunY);
     };
 
     inline HosekSkyRadianceData HosekSkyRadianceData::compute(float3 sun_direction, float turbidity, float albedo, float normalizedSunY)
@@ -133,37 +108,6 @@ namespace detail
         }
     
         return {A, B, C, D, E, F, G, H, I, Z};
-    }
-    
-    inline PreethamSkyRadianceData PreethamSkyRadianceData::compute(float3 sun_direction, float turbidity, float albedo, float normalizedSunY)
-    {
-        assert(turbidity >= 1);
-    
-        const float sunTheta = std::acos(clamp(sun_direction.y, 0.f, 1.f));
-
-        // A.2 Skylight Distribution Coefficients and Zenith Values: compute Perez distribution coefficients
-        float3 A = float3(-0.0193, -0.0167,  0.1787) * turbidity + float3(-0.2592, -0.2608, -1.4630);
-        float3 B = float3(-0.0665, -0.0950, -0.3554) * turbidity + float3( 0.0008,  0.0092,  0.4275);
-        float3 C = float3(-0.0004, -0.0079, -0.0227) * turbidity + float3( 0.2125,  0.2102,  5.3251);
-        float3 D = float3(-0.0641, -0.0441,  0.1206) * turbidity + float3(-0.8989, -1.6537, -2.5771);
-        float3 E = float3(-0.0033, -0.0109, -0.0670) * turbidity + float3( 0.0452,  0.0529,  0.3703);
-    
-        // A.2 Skylight Distribution Coefficients and Zenith Values: compute zenith color
-        float3 Z;
-        Z.x = zenith_chromacity(float4(0.00166, -0.00375, 0.00209, 0), float4(-0.02903, 0.06377, -0.03202, 0.00394), float4(0.11693, -0.21196, 0.06052, 0.25886), sunTheta, turbidity);
-        Z.y = zenith_chromacity(float4(0.00275, -0.00610, 0.00317, 0), float4(-0.04214, 0.08970, -0.04153, 0.00516), float4(0.15346, -0.26756, 0.06670, 0.26688), sunTheta, turbidity);
-        Z.z = zenith_luminance(sunTheta, turbidity);
-        Z.z *= 1000; // conversion from kcd/m^2 to cd/m^2
-    
-        // 3.2 Skylight Model: pre-divide zenith color by distribution denominator
-        Z.x /= perez(0, sunTheta, A.x, B.x, C.x, D.x, E.x);
-        Z.y /= perez(0, sunTheta, A.y, B.y, C.y, D.y, E.y);
-        Z.z /= perez(0, sunTheta, A.z, B.z, C.z, D.z, E.z);
-    
-        // For low dynamic range simulation, normalize luminance to have a fixed value for sun
-        if (normalizedSunY) Z.z = normalizedSunY / perez(sunTheta, 0, A.z, B.z, C.z, D.z, E.z);
-    
-        return { A, B, C, D, E, Z };
     }
 
 } // end namespace detail
@@ -282,24 +226,6 @@ namespace polymer
         visit_fields(m, [&obj](const char * name, auto & field, auto... metadata) {
             field = obj.at(name).get<std::remove_reference_t<decltype(field)>>();
         });
-    };
-
-    // DEAD CODE (cleanup required): nothing constructs gl_preetham_sky, and since PC4 S11 it has no render path (PC9, gaps.md G20).
-    class gl_preetham_sky : public gl_procedural_sky
-    {
-        ::detail::PreethamSkyRadianceData data;
-    
-    public:
-    
-        gl_preetham_sky() { recompute(turbidity, albedo, normalizedSunY); }
-        gl_preetham_sky(const gl_preetham_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); }
-        gl_preetham_sky & operator = (const gl_preetham_sky & other) { gl_procedural_sky::operator=(other); recompute(turbidity, albedo, normalizedSunY); return *this; }
-
-        virtual void recompute(float turbidity, float albedo, float normalizedSunY) override
-        {
-            data = ::detail::PreethamSkyRadianceData::compute(get_sun_direction(), turbidity, albedo, normalizedSunY);
-        }
-    
     };
 
 } // end namespace polymer
