@@ -58,7 +58,7 @@ namespace polymer
     struct shadow_settings
     {
         bool enabled = false;
-        uint32_t resolution = 2048;
+        uint32_t resolution = 2048;     // texels per side of each cascade layer; 2048: 32 MiB for the two D32F layers, allocated on the first shadowed frame
         float distance = 100.f;         // view-space depth where the last cascade ends, clamped to the view's far clip
         float split_lambda = 0.095f;
         shadow_filter filter = shadow_filter::pcf3x3;

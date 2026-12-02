@@ -60,10 +60,9 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
        asset_base + "/shaders/wireframe_geom.glsl",
        asset_base + "/shaders/renderer");
 
-    // Cascaded shadows at 4096 (the old pbr_renderer's); the display transform keeps the library default, AgX (decision 5)
+    // Cascaded shadows at the library's 2048; the display transform keeps the library default, AgX (decision 5)
     renderer.reset(new pbr_renderer(asset_base));
     render_settings.shadow.enabled = true;
-    render_settings.shadow.resolution = 4096;
     debug_lines.reset(new debug_draw(asset_base));
 
     the_scene.reset(true);

@@ -89,9 +89,8 @@ sample_engine_procedural_material::sample_engine_procedural_material() : polymer
     cam.look_at({ 0, 0, 2 }, { 0, 0.1f, 0 });
     flycam.set_camera(&cam);
 
-    // Cascaded shadows at 4096 (the old pbr_renderer's); the display transform keeps the library default, AgX
+    // Cascaded shadows at the library's 2048; the display transform keeps the library default, AgX
     settings.shadow.enabled = true;
-    settings.shadow.resolution = 4096;
 
     the_scene.resolver->add_search_path("../../assets/");
     the_scene.resolver->add_search_path("assets/");
