@@ -15,6 +15,7 @@ inline void gather_item(next::frame_input & frame, base_object & obj)
 
     const std::shared_ptr<base_material> & material = material_c->material.get();
     if (!material) throw std::runtime_error("[gather_frame] material was not assigned - " + material_c->material.name);
+    sync_material_raster(*material);
 
     const transform_component * xform = obj.get_component<transform_component>();
     next::draw_item item(mesh_c->mesh.get(), *material);

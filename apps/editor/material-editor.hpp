@@ -231,6 +231,7 @@ struct material_editor_window final : public glfw_window
             {
                 const std::shared_ptr<base_material> & material = material_comp->material.get();
                 if (!material) throw std::runtime_error("[material-editor] material was not assigned - " + material_comp->material.name);
+                sync_material_raster(*material);
 
                 next::frame_input frame;
                 frame.view = render_view_from_pose(previewCam.pose, previewCam.get_projection_matrix(width / float(previewHeight)));

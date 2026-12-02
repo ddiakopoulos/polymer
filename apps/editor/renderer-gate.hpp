@@ -18,7 +18,7 @@
 
 // The renderer gate (pc4-plan.md S5), run inside the shader gate on the editor's context and counted in its tally:
 // next::pbr_renderer drawing test materials (renderer_vert.glsl + a constant or a scene-colour fragment), checked with raw
-// glGet* calls and texture readbacks, plus make_draw_order and check_sampler_budget on their own. Failures print through
+// glGet* calls and texture readbacks, plus make_draw_order, the material raster mapping and check_sampler_budget on their own. Failures print through
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
 // down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
@@ -155,6 +155,66 @@ inline void renderer_gate_draw_order(gfx_gate_tally & tally)
     std::vector<std::pair<bool, uint32_t>> order;
     for (const core::draw_record & record : core::make_draw_order(frame)) order.push_back({record.custom, record.index});
     gfx_gate_check(tally, order == expected, "renderer: make_draw_order sorts by queue and key, items before custom draws on ties, then submission");
+}
+
+inline bool renderer_gate_raster_equal(const polymer::raster_state & a, const polymer::raster_state & b)
+{
+    return a.cull == b.cull && a.blend == b.blend && a.depth_func == b.depth_func && a.depth_test == b.depth_test && a.depth_write == b.depth_write &&
+           a.wireframe == b.wireframe && a.line_width == b.line_width && a.polygon_offset == b.polygon_offset;
+}
+
+// raster_from_material_properties and sync_material_raster (pc4-plan.md S14), CPU only: the 16 rows of the mapping table,
+// a blend other than "alpha", the queue, the new bubble / wireframe / default / procedural materials, and the class-owned
+// flags the sync leaves alone
+inline void renderer_gate_raster_mapping(gfx_gate_tally & tally)
+{
+    namespace core = polymer::next;
+    for (uint32_t row = 0; row < 16; ++row)
+    {
+        const bool double_sided = (row & 1) != 0;
+        const bool depth_read = (row & 2) != 0;
+        const bool depth_write = (row & 4) != 0;
+        const std::string blend = (row & 8) != 0 ? "alpha" : "";
+        polymer::raster_state expected;
+        expected.cull = double_sided ? polymer::cull_mode::none : polymer::cull_mode::back;
+        expected.depth_test = depth_read;
+        expected.depth_write = depth_write;
+        expected.blend = (row & 8) != 0 ? polymer::blend_mode::alpha : polymer::blend_mode::opaque;
+        const polymer::raster_state mapped = polymer::raster_from_material_properties(double_sided, depth_read, depth_write, blend);
+        gfx_gate_check(tally, renderer_gate_raster_equal(mapped, expected), "raster mapping: double_sided " + std::to_string(double_sided) + ", depth_read " + std::to_string(depth_read) +
+                                                                                ", depth_write " + std::to_string(depth_write) + ", blend \"" + blend + "\"");
+    }
+    gfx_gate_check(tally, polymer::raster_from_material_properties(false, true, true, "additive").blend == polymer::blend_mode::opaque, "raster mapping: a blend other than \"alpha\" is opaque");
+
+    polymer::polymer_pbr_standard pbr;
+    pbr.double_sided.set(false);
+    pbr.cast_shadows = false;
+    pbr.blend_mode.set("alpha");
+    polymer::sync_material_raster(pbr);
+    const bool to_translucent = pbr.queue == core::render_queue::translucent && renderer_gate_raster_equal(pbr.raster, polymer::raster_from_material_properties(false, true, true, "alpha"));
+    pbr.blend_mode.set("");
+    polymer::sync_material_raster(pbr);
+    const bool to_opaque = pbr.queue == core::render_queue::opaque && renderer_gate_raster_equal(pbr.raster, polymer::raster_from_material_properties(false, true, true, ""));
+    gfx_gate_check(tally, to_translucent && to_opaque && !pbr.cast_shadows && !pbr.reads_scene_color, "raster sync: \"alpha\" moves a material to the translucent queue, \"\" back to opaque; cast_shadows and reads_scene_color stay");
+
+    polymer::polymer_pbr_bubble bubble;
+    polymer::sync_material_raster(bubble);
+    gfx_gate_check(tally, bubble.queue == core::render_queue::translucent && renderer_gate_raster_equal(bubble.raster, polymer::raster_from_material_properties(true, true, false, "alpha")) &&
+                   bubble.reads_scene_color && !bubble.cast_shadows, "raster sync: a new bubble is translucent, alpha, cull none and writes no depth; it keeps reads_scene_color");
+
+    polymer::polymer_wireframe_material wireframe;
+    polymer::sync_material_raster(wireframe);
+    gfx_gate_check(tally, wireframe.queue == core::render_queue::translucent && renderer_gate_raster_equal(wireframe.raster, polymer::raster_from_material_properties(true, true, true, "alpha")),
+                   "raster sync: a new wireframe material is translucent and alpha-blended");
+
+    polymer::polymer_default_material default_material;
+    polymer::polymer_procedural_material procedural;
+    polymer::sync_material_raster(default_material);
+    polymer::sync_material_raster(procedural);
+    const polymer::raster_state two_sided_opaque = polymer::raster_from_material_properties(true, true, true, "");
+    gfx_gate_check(tally, default_material.queue == core::render_queue::opaque && renderer_gate_raster_equal(default_material.raster, two_sided_opaque) &&
+                   procedural.queue == core::render_queue::opaque && renderer_gate_raster_equal(procedural.raster, two_sided_opaque),
+                   "raster sync: new default and procedural materials are opaque with cull none (double_sided defaults to true)");
 }
 
 inline bool renderer_gate_budget_throws(const std::string & fragment)
@@ -308,6 +368,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
 {
     namespace core = polymer::next;
     renderer_gate_draw_order(tally);
+    renderer_gate_raster_mapping(tally);
     renderer_gate_sampler_budget(tally);
     renderer_gate_uniform_blocks(tally, asset_dir + "/shaders/renderer");
 
@@ -625,6 +686,13 @@ inline std::vector<size_t> renderer_gate_items_of(const polymer::next::frame_inp
     return found;
 }
 
+// The material of the one item gather_frame made for an entity, or null
+inline const polymer::next::base_material * renderer_gate_item_material(const polymer::next::frame_input & frame, polymer::base_object & obj)
+{
+    const std::vector<size_t> found = renderer_gate_items_of(frame, obj);
+    return found.size() == 1 ? &frame.items[found[0]].material.get() : nullptr;
+}
+
 inline std::vector<size_t> renderer_gate_background_items(const polymer::next::frame_input & frame)
 {
     std::vector<size_t> found;
@@ -644,9 +712,12 @@ inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, con
         polymer::base_object * sun_obj = s.get_object(polymer::entity("e0000002-0000-0000-0000-000000000002"));
         polymer::base_object * ibl_obj = s.get_object(polymer::entity("e0000003-0000-0000-0000-000000000003"));
         polymer::base_object * point_obj = s.get_object(polymer::entity("e0000004-0000-0000-0000-000000000004"));
+        polymer::base_object * floor_obj = s.get_object(polymer::entity("e0000005-0000-0000-0000-000000000005"));
         polymer::base_object * knot_obj = s.get_object(polymer::entity("e0000006-0000-0000-0000-000000000006"));
+        polymer::base_object * bubble_obj = s.get_object(polymer::entity("e0000007-0000-0000-0000-000000000007"));
+        polymer::base_object * dome_obj = s.get_object(polymer::entity("e0000009-0000-0000-0000-000000000009"));
         polymer::base_object * cube_obj = s.get_object(polymer::entity("e0000010-0000-0000-0000-000000000010"));
-        if (!sky_obj || !sun_obj || !ibl_obj || !point_obj || !knot_obj || !cube_obj)
+        if (!sky_obj || !sun_obj || !ibl_obj || !point_obj || !floor_obj || !knot_obj || !bubble_obj || !dome_obj || !cube_obj)
         {
             gfx_gate_check(tally, false, "renderer gather: the imported scene is not the pc4-materials fixture");
             return;
@@ -683,6 +754,23 @@ inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, con
         const std::vector<size_t> knot_items = renderer_gate_items_of(frame, *knot_obj);
         gfx_gate_check(tally, cube.size() == 1 && !frame.items[cube[0]].cast_shadow && knot_items.size() == 1 && frame.items[knot_items[0]].cast_shadow,
                        "renderer gather: the flagged cube does not cast, the torus knot with the same material does");
+
+        const core::base_material * dome_material = renderer_gate_item_material(frame, *dome_obj);
+        const core::base_material * floor_material = renderer_gate_item_material(frame, *floor_obj);
+        const core::base_material * bubble_material = renderer_gate_item_material(frame, *bubble_obj);
+        gfx_gate_check(tally, dome_material && floor_material && bubble_material &&
+                       dome_material->queue == core::render_queue::opaque && renderer_gate_raster_equal(dome_material->raster, polymer::raster_from_material_properties(true, true, true, "")) &&
+                       floor_material->queue == core::render_queue::opaque && renderer_gate_raster_equal(floor_material->raster, polymer::raster_from_material_properties(false, true, true, "")) &&
+                       bubble_material->queue == core::render_queue::translucent && renderer_gate_raster_equal(bubble_material->raster, polymer::raster_from_material_properties(true, true, false, "alpha")),
+                       "renderer gather: raster and queue follow the materials' properties (the dome cull none, the floor cull back, the bubble translucent, alpha, no depth write)");
+
+        polymer::base_material & two_sided = *dome_obj->get_component<polymer::material_component>()->material.get();
+        two_sided.double_sided.set(false);
+        const core::base_material * flipped = renderer_gate_item_material(polymer::gather_frame(s, view), *dome_obj);
+        const bool culls_back = flipped && flipped->raster.cull == polymer::cull_mode::back;
+        two_sided.double_sided.set(true);
+        polymer::sync_material_raster(two_sided);
+        gfx_gate_check(tally, culls_back && two_sided.raster.cull == polymer::cull_mode::none, "renderer gather: double_sided set to false reaches the next gather (the dome culls back faces), and back");
 
         const std::vector<size_t> backgrounds = renderer_gate_background_items(frame);
         const float4x4 sky_world = polymer::make_translation_matrix(view.eye) * polymer::make_scaling_matrix(static_cast<float>(view.far_clip * 0.99));

@@ -11,6 +11,7 @@
 // The ECS adapter: a scene's frame for the renderer core (renderer-core.hpp). Not part of the core.
 // - Items: every entity with a material_component and a mesh_component, in graph order; world = world pose * local
 //   scale; cast_shadow, receive_shadow and the override table (when non-empty) from the component; sort_key 0.
+//   Each material is synced first (sync_material_raster, material.hpp): its raster and queue follow its properties.
 //   base_object::enabled is ignored. An unassigned material throws.
 // - Lights: the sun linked to the sky first, when it is enabled, along sky.get_sun_direction() (no write-back), with
 //   shadow_light 0 (else -1); then every other enabled directional light in graph order, along its own direction and

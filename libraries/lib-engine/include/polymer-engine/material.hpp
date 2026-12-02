@@ -43,6 +43,14 @@ namespace polymer
         virtual void resolve_variants() = 0;                // all overridden functions need to call this to cache the shader
     };
 
+    // An asset material's raster and queue are its properties': cull = double_sided ? none : back, depth test = depth_read,
+    // depth write = depth_write, blend = blend_mode == "alpha" ? alpha : opaque, and the queue is translucent for alpha,
+    // opaque otherwise. The other raster fields keep their defaults; cast_shadows and reads_scene_color stay class-owned.
+    // gather_frame and the material editor sync every asset material before they build a frame, so a property edit shows
+    // on the next frame. The background materials keep their own raster.
+    raster_state raster_from_material_properties(bool double_sided, bool depth_read, bool depth_write, const std::string & blend);
+    void sync_material_raster(base_material & m);
+
     //////////////////////////////////
     //   polymer_default_material   //
     //////////////////////////////////

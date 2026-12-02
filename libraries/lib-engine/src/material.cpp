@@ -16,6 +16,25 @@ inline void set_background_raster(next::base_material & material)
     material.cast_shadows = false;
 }
 
+namespace polymer
+{
+    raster_state raster_from_material_properties(bool double_sided, bool depth_read, bool depth_write, const std::string & blend)
+    {
+        raster_state r;
+        r.cull = double_sided ? cull_mode::none : cull_mode::back;
+        r.depth_test = depth_read;
+        r.depth_write = depth_write;
+        r.blend = (blend == "alpha") ? polymer::blend_mode::alpha : polymer::blend_mode::opaque;
+        return r;
+    }
+
+    void sync_material_raster(base_material & m)
+    {
+        m.raster = raster_from_material_properties(m.double_sided.value(), m.depth_read.value(), m.depth_write.value(), m.blend_mode.value());
+        m.queue = (m.raster.blend == polymer::blend_mode::alpha) ? next::render_queue::translucent : next::render_queue::opaque;
+    }
+}
+
 //////////////////////////
 //   Default Material   //
 //////////////////////////
@@ -74,7 +93,7 @@ polymer_wireframe_material::polymer_wireframe_material()
 {
     shader = shader_handle("renderer-wireframe");
     cast_shadows = false;
-    raster.blend = polymer::blend_mode::alpha;
+    blend_mode.set("alpha");
 }
 
 gl_shader & polymer_wireframe_material::bind(const next::draw_item & item, const next::draw_context & ctx)
@@ -211,10 +230,8 @@ polymer_pbr_bubble::polymer_pbr_bubble()
 {
     shader = shader_handle("bubble-forward-lighting");
     depth_write = false;
+    blend_mode.set("alpha");
     cast_shadows = false;
-    raster.blend = polymer::blend_mode::alpha;
-    raster.depth_write = false;
-    queue = next::render_queue::translucent;
     reads_scene_color = true;
 }
 
