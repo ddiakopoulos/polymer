@@ -134,7 +134,7 @@ namespace polymer
         if (shadowed)
         {
             ensure_shadow_array(settings.shadow.resolution);
-            cascades = fit_shadow_cascades(frame.view.view, frame.view.near_clip, frame.view.far_clip, aspect_from_projection(frame.view.projection),
+            cascades = fit_shadow_cascades(frame.view.view, frame.view.near_clip, std::min(settings.shadow.distance, frame.view.far_clip), aspect_from_projection(frame.view.projection),
                                            vfov_from_projection(frame.view.projection), lights.directional[lights.shadow_light].direction,
                                            static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda, frame_uniforms::num_cascades);
         }

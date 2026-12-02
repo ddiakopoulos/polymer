@@ -1135,6 +1135,21 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             }
             gfx_gate_check(tally, layers_hold_caster, "renderer shadow: every cascade layer holds the caster (depth < 1) inside its clear (depth 1)");
         }
+
+        // The cascades span the view's near clip to the shadow distance, clamped to the far clip (renderer_gate_view: 0.1, 10)
+        struct distance_case { float distance; float last_split; std::string name; };
+        const std::vector<distance_case> distances = {{3.f, 3.f, "renderer shadow: distance 3 ends the last cascade at 3"},
+                                                      {50.f, 10.f, "renderer shadow: distance 50 ends the last cascade at the far clip, 10"}};
+        for (const distance_case & d : distances)
+        {
+            settings.shadow.distance = d.distance;
+            probe->clear();
+            renderer.render(caster, settings, out);
+            polymer::frame_uniforms::per_frame frame_block = {};
+            const GLuint per_frame = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].per_frame_buffer) : 0;
+            if (per_frame != 0) glGetNamedBufferSubData(per_frame, 0, sizeof(frame_block), &frame_block);
+            gfx_gate_check(tally, per_frame != 0 && frame_block.cascade_split[0].x == 0.1f && frame_block.cascade_split[polymer::frame_uniforms::num_cascades - 1].y == d.last_split, d.name);
+        }
         settings.shadow = saved_shadow;
 
         // Adversarial entry state, at 1 and 4 samples, shadows off and on, with a reads_scene_color item

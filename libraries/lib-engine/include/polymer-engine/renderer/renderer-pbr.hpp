@@ -54,10 +54,12 @@ namespace polymer
 {
     enum class shadow_filter : uint32_t { hard, pcf3x3 };     // lib/shadow.glsl; each tap is a hardware 2x2 PCF
 
+    // Cascades fit a perspective view: an orthographic projection has no vfov and gets wrong cascades
     struct shadow_settings
     {
         bool enabled = false;
         uint32_t resolution = 2048;
+        float distance = 100.f;         // view-space depth where the last cascade ends, clamped to the view's far clip
         float split_lambda = 0.095f;
         shadow_filter filter = shadow_filter::pcf3x3;
         float bias = 0.0005f;           // subtracted from the receiver's light-space depth

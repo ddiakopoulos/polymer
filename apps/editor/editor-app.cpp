@@ -727,6 +727,7 @@ void scene_editor_app::on_draw()
                 {
                     ImGui::Checkbox("Shadows", &render_settings.shadow.enabled);
                     combo_uint("Resolution", render_settings.shadow.resolution, {1024, 2048, 4096});
+                    ImGui::SliderFloat("Distance", &render_settings.shadow.distance, 1.f, 256.f);
                     ImGui::SliderFloat("Cascade Split", &render_settings.shadow.split_lambda, 0.05f, 1.0f);
                     int filter = static_cast<int>(render_settings.shadow.filter);
                     if (gui::Combo("Filter", &filter, {"Hard", "PCF 3x3"})) render_settings.shadow.filter = static_cast<shadow_filter>(filter);
