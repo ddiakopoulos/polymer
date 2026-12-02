@@ -51,6 +51,7 @@
 
 #include "renderer_common.glsl"
 #include "colorspace_conversions.glsl"
+#include "lib/brdf.glsl"
 #include "lib/shadow.glsl"
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -273,213 +274,6 @@ struct LightingInfo
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-// FRESNEL REFLECTANCE (F term of Cook-Torrance BRDF)
-////////////////////////////////////////////////////////////////////////////////
-//
-// THE FRESNEL EFFECT:
-// When light hits a surface, some is reflected and some is refracted/absorbed.
-// The ratio of reflected light depends on the angle of incidence:
-//   - At normal incidence (perpendicular): Reflectance = F0 (material-dependent)
-//   - At grazing angles (parallel): Reflectance → F90 (approaches 100% for most materials)
-//
-// This is why water appears transparent when looking straight down but becomes
-// mirror-like when viewed at shallow angles.
-//
-// SCHLICK'S APPROXIMATION:
-// The full Fresnel equations are expensive to compute. Schlick (1994) proposed
-// this polynomial approximation that closely matches the physical behavior:
-//
-//   F_Schlick(θ) = F0 + (F90 - F0) * (1 - cos(θ))^5
-//
-// Where θ is the angle between view direction and half-vector (VdotH).
-// The exponent of 5 was empirically chosen to match the Fresnel curve.
-//
-// MATHEMATICAL DERIVATION:
-// The exact Fresnel equations for unpolarized light are:
-//   F = (F_s + F_p) / 2
-//   F_s = |n₁cos(θ_i) - n₂cos(θ_t)|² / |n₁cos(θ_i) + n₂cos(θ_t)|²
-//   F_p = |n₁cos(θ_t) - n₂cos(θ_t)|² / |n₁cos(θ_t) + n₂cos(θ_i)|²
-//
-// At normal incidence (θ = 0), this simplifies to:
-//   F0 = ((n₁ - n₂) / (n₁ + n₂))²
-//
-// For air-material interface (n₁ = 1): F0 = ((n - 1) / (n + 1))²
-// This is how we compute F0 from Index of Refraction (IOR).
-//
-// Reference: Schlick, "An Inexpensive BRDF Model for Physically-based Rendering" [4]
-//
-vec3 specular_reflection(LightingInfo data)
-{
-    // Schlick's approximation: F(θ) = F0 + (F90 - F0) * (1 - VdotH)^5
-    //
-    // The clamp ensures numerical stability when VdotH is very close to 1
-    // (which would otherwise cause (1-VdotH) to underflow in lower precision).
-    //
-    // Using VdotH (not NdotV) because Fresnel depends on the angle of incidence
-    // onto the microfacet, not the macrosurface. The half-vector H represents
-    // the effective microfacet normal for the current L-V configuration.
-    return data.reflectance0 + (data.reflectance90 - data.reflectance0) * pow(clamp(1.0 - data.VdotH, 0.0, 1.0), 5.0);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// GEOMETRIC SHADOWING/MASKING (G term, expressed as Visibility V)
-////////////////////////////////////////////////////////////////////////////////
-//
-// MICROFACET GEOMETRY:
-// At a microscopic level, surfaces are composed of tiny facets. Not all facets
-// that are oriented correctly for reflection actually contribute to the output:
-//   - SHADOWING: Incoming light is blocked by other microfacets before reaching
-//   - MASKING: Outgoing reflected light is blocked before reaching the viewer
-//
-// The G term models this microfacet self-occlusion. Without it, rough surfaces
-// would appear unrealistically bright.
-//
-// HEIGHT-CORRELATED SMITH MODEL:
-// Eric Heitz (2014) showed that treating shadowing and masking as correlated
-// (because both depend on the height of microfacets) produces more accurate results.
-//
-// The Smith model factors G into independent terms per direction:
-//   G(v,l,α) = G₁(v,α) * G₁(l,α)     [uncorrelated]
-//
-// The height-correlated version is:
-//   G(v,l,α) = 1 / (1 + Λ(v) + Λ(l))  [correlated]
-//
-// Where Λ is the Smith lambda function:
-//   Λ(m) = (-1 + sqrt(1 + α² * tan²(θ_m))) / 2
-//
-// VISIBILITY FUNCTION:
-// To simplify the BRDF evaluation, we combine G with the denominator:
-//   V(v,l,α) = G(v,l,α) / (4 * NdotV * NdotL)
-//
-// This "visibility function" form allows us to cancel common terms and avoid
-// potential division-by-zero issues when NdotV or NdotL approach zero.
-//
-// MATHEMATICAL DERIVATION (Height-Correlated Smith-GGX):
-//   V(v,l,α) = 0.5 / (NdotL * sqrt(NdotV² * (1 - α²) + α²) + NdotV * sqrt(NdotL² * (1 - α²) + α²))
-//
-// This is the exact formulation used in Filament and recommended by Heitz.
-//
-// Reference: Heitz, "Understanding the Masking-Shadowing Function in Microfacet-Based BRDFs"
-//
-float visibility_smith_ggx_correlated(float NdotV, float NdotL, float roughness)
-{
-    // roughness here is alphaRoughness (perceptualRoughness²)
-    float a2 = roughness * roughness;  // α⁴ in terms of perceptual roughness
-
-    // GGXV = NdotL * sqrt(NdotV² * (1 - α²) + α²)
-    // This is the view-direction shadowing term scaled by NdotL
-    float GGXV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
-
-    // GGXL = NdotV * sqrt(NdotL² * (1 - α²) + α²)
-    // This is the light-direction masking term scaled by NdotV
-    float GGXL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-
-    // Combined visibility term (includes the 1/4 from BRDF denominator)
-    // The 0.5 factor comes from the height-correlated formulation
-    return 0.5 / (GGXV + GGXL);
-}
-
-// Wrapper function that uses LightingInfo struct for cleaner call sites
-float geometric_occlusion(LightingInfo data)
-{
-    return visibility_smith_ggx_correlated(data.NdotV, data.NdotL, data.alphaRoughness);
-}
-  
-////////////////////////////////////////////////////////////////////////////////
-// NORMAL DISTRIBUTION FUNCTION (D term of Cook-Torrance BRDF)
-////////////////////////////////////////////////////////////////////////////////
-//
-// MICROFACET THEORY:
-// The NDF describes the statistical distribution of microfacet orientations on
-// a surface. It answers: "What proportion of microfacets are aligned with the
-// half-vector H?" Only these aligned facets contribute to specular reflection.
-//
-// GGX / TROWBRIDGE-REITZ DISTRIBUTION:
-// This distribution has become the industry standard for PBR due to:
-//   1. Long tail falloff (realistic for real materials)
-//   2. Short peak in highlights
-//   3. Simple mathematical formulation
-//   4. Good energy conservation properties
-//
-// The GGX NDF is defined as:
-//
-//   D_GGX(h,α) = α² / (π * ((N·H)² * (α² - 1) + 1)²)
-//
-// Properties:
-//   - When α → 0: D approaches a Dirac delta (perfect mirror, infinitely sharp)
-//   - When α → 1: D becomes broad and flat (very diffuse specular)
-//   - D is normalized: ∫ D(h,α) * (N·H) dω = 1
-//
-// ROUGHNESS REMAPPING:
-// The 'a' parameter is alphaRoughness = perceptualRoughness²
-// The 'roughnessSq' below is α² = perceptualRoughness⁴
-// This double-square remapping ensures perceptually linear roughness control.
-//
-// NUMERICAL FORM DERIVATION:
-// Starting from: D = α² / (π * ((NdotH)² * (α² - 1) + 1)²)
-// Let f = (NdotH * α² - NdotH) * NdotH + 1
-//       = NdotH² * α² - NdotH² + 1
-//       = NdotH² * (α² - 1) + 1
-// Then: D = α² / (π * f²)
-//
-// This algebraic rearrangement avoids a separate NdotH² calculation.
-//
-// Reference: Trowbridge & Reitz, "Average Irregularity Representation of a Roughened Surface" (1975)
-// Reference: Walter et al., "Microfacet Models for Refraction through Rough Surfaces" (2007)
-//
-float microfacet_distribution(LightingInfo data)
-{
-    // roughnessSq = α² = (perceptualRoughness²)² = perceptualRoughness⁴
-    float roughnessSq = data.alphaRoughness * data.alphaRoughness;
-
-    // Algebraically equivalent to: (NdotH² * (α² - 1) + 1)
-    // This form: (NdotH * α² - NdotH) * NdotH + 1
-    // Factors out NdotH to reduce operations
-    float f = (data.NdotH * roughnessSq - data.NdotH) * data.NdotH + 1.0;
-
-    // D = α² / (π * f²)
-    return roughnessSq / (PI * f * f);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-// GGX DISTRIBUTION (Direct parameterization for clear coat)
-////////////////////////////////////////////////////////////////////////////////
-// This version takes alpha (roughness²) directly rather than using LightingInfo.
-// Used for the clear coat layer which has its own roughness parameter.
-//
-// HALF-PRECISION OPTIMIZATION
-// The standard formulation computes 1 - NdotH² which suffers from floating-point
-// cancellation when NdotH is close to 1 (specular highlights). This is problematic
-// for half-precision floats (fp16) on mobile GPUs.
-//
-// Using Lagrange's identity: |a × b|² = |a|²|b|² - (a·b)²
-// Since n and h are unit vectors: |n × h|² = 1 - (n·h)²
-//
-// This allows computing 1 - NdotH² via cross product, which is numerically
-// stable in half-precision.
-//
-float D_GGX(float NdotH, float a, vec3 n, vec3 h)
-{
-    // Cross-product trick for half-precision stability
-    vec3 NxH = cross(n, h);
-    float oneMinusNdotHSquared = dot(NxH, NxH);  // = 1 - NdotH²
-
-    float a2 = a * a;
-    // Reformulated: D = a² / (π * (a² + (1-NdotH²)/NdotH² * (1-a²))² * NdotH⁴)
-    // Simplified: use the identity with cross product
-    float denom = oneMinusNdotHSquared + NdotH * NdotH * a2;
-    return a2 / (PI * denom * denom);
-}
-
-// Legacy version without half-precision optimization (for compatibility)
-float D_GGX(float NdotH, float a)
-{
-    float a2 = a * a;  // α² (where a is already perceptualRoughness²)
-    float f = (NdotH * a2 - NdotH) * NdotH + 1.0;
-    return a2 / (PI * f * f);
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // SPECULAR OCCLUSION
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -602,39 +396,6 @@ float compute_geometric_aa_roughness(float roughness, vec3 normal_sample_raw, ve
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// KELEMEN VISIBILITY FUNCTION (for Clear Coat layer)
-////////////////////////////////////////////////////////////////////////////////
-//
-// For the clear coat layer, we use a cheaper visibility function since:
-//   1. Clear coat is typically very smooth (low roughness)
-//   2. Visual difference from Smith-GGX is minimal at low roughness
-//   3. Significant performance savings
-//
-// KELEMEN APPROXIMATION:
-//   V_Kelemen(l,h) = 1 / (4 * (L·H)²)
-//
-// Note: The 0.25 = 1/4 factor is part of the visibility formulation.
-// This is NOT height-correlated but is physically plausible and very cheap.
-//
-// This approximation works well because:
-//   - At low roughness, the masking/shadowing effects are minimal
-//   - The half-vector angle (LdotH) captures the essential geometry
-//   - Avoids expensive sqrt operations of Smith-GGX
-//
-// CAVEAT: This is not physically based per Heitz's analysis, but the error
-// is acceptable for the thin, smooth clear coat layer in practice.
-//
-// Reference: Kelemen & Szirmay-Kalos, "A Microfacet Based Coupled Specular-Matte BRDF Model" (2001)
-// Reference: Filament documentation, "Clear coat model" section
-//
-float visibility_kelemen(float LdotH)
-{
-    // V = 0.25 / (LdotH)²
-    // The 0.25 factor includes the 1/4 from the BRDF denominator simplification
-    return 0.25 / (LdotH * LdotH);
-}
-
-////////////////////////////////////////////////////////////////////////////////
 // COOK-TORRANCE BRDF EVALUATION
 ////////////////////////////////////////////////////////////////////////////////
 //
@@ -680,15 +441,15 @@ void compute_cook_torrance(LightingInfo data, float attenuation, out vec3 diffus
 
     // F: Fresnel reflectance - how much light is specularly reflected vs transmitted
     // Uses Schlick approximation: F0 + (F90 - F0) * (1 - VdotH)^5
-    const vec3 F = specular_reflection(data);
+    const vec3 F = fresnel_schlick(data.reflectance0, data.reflectance90, data.VdotH);
 
     // V: Visibility/Geometric shadowing - accounts for microfacet self-occlusion
     // Uses height-correlated Smith-GGX (includes 1/4 factor)
-    const float V = geometric_occlusion(data);
+    const float V = visibility_smith_ggx_correlated(data.NdotV, data.NdotL, data.alphaRoughness);
 
     // D: Normal Distribution Function - proportion of correctly oriented microfacets
     // Uses GGX/Trowbridge-Reitz distribution
-    const float D = microfacet_distribution(data);
+    const float D = distribution_ggx(data.NdotH, data.alphaRoughness);
 
     // =========================================================================
     // DIFFUSE CONTRIBUTION
@@ -1436,18 +1197,8 @@ void main()
             float LdotH = clamp(dot(L, H), 0.0, 1.0);
             float VdotH = clamp(dot(V, H), 0.0, 1.0);
 
-            // Clear coat BRDF terms:
-            // D: GGX normal distribution (use half-precision safe version)
-            float ccD = D_GGX(NdotH, ccAlpha, N, H);
-
-            // V: Kelemen visibility (cheaper than Smith-GGX, acceptable for smooth clear coat)
-            float ccV = visibility_kelemen(LdotH);
-
-            // F: Schlick Fresnel with fixed F0 = 0.04
-            float ccF = ccF0 + (1.0 - ccF0) * pow(1.0 - VdotH, 5.0);
-
-            // Combine: BRDF × light × NdotL × clearCoatStrength
-            Lo_clearCoat_direct += u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL * ccD * ccV * ccF * u_clearCoat;
+            // Clear coat lobe (lib/brdf.glsl): GGX x Kelemen x Schlick with F0 = 0.04, times light x NdotL x clearCoatStrength
+            Lo_clearCoat_direct += u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL * clear_coat_lobe(NdotH, LdotH, VdotH, ccAlpha, ccF0, N, H) * u_clearCoat;
         }
 
         // =====================================================================
@@ -1465,12 +1216,7 @@ void main()
             float dist = length(u_pointLights[i].position.xyz - v_world_position);
             float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist);
 
-            // Clear coat BRDF terms (use half-precision safe version)
-            float ccD = D_GGX(NdotH, ccAlpha, N, H);
-            float ccV = visibility_kelemen(LdotH);
-            float ccF = ccF0 + (1.0 - ccF0) * pow(1.0 - VdotH, 5.0);
-
-            Lo_clearCoat_direct += u_pointLights[i].color.rgb * attenuation * NdotL * ccD * ccV * ccF * u_clearCoat;
+            Lo_clearCoat_direct += u_pointLights[i].color.rgb * attenuation * NdotL * clear_coat_lobe(NdotH, LdotH, VdotH, ccAlpha, ccF0, N, H) * u_clearCoat;
         }
 
         // =====================================================================

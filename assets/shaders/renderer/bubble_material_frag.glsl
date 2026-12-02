@@ -4,6 +4,7 @@
 
 #include "renderer_common.glsl"
 #include "colorspace_conversions.glsl"
+#include "lib/brdf.glsl"
 
 in vec3 v_world_position;
 in vec3 v_view_space_position;
@@ -46,34 +47,6 @@ float ior_to_f0(float ior)
 {
     float r = (ior - 1.0) / (ior + 1.0);
     return r * r;
-}
-
-// Schlick Fresnel approximation
-float fresnel_schlick(float cos_theta, float f0)
-{
-    return f0 + (1.0 - f0) * pow(1.0 - cos_theta, 5.0);
-}
-
-vec3 fresnel_schlick_vec(float cos_theta, vec3 f0)
-{
-    return f0 + (1.0 - f0) * pow(1.0 - cos_theta, 5.0);
-}
-
-// GGX distribution
-float D_GGX(float NdotH, float alpha)
-{
-    float a2 = alpha * alpha;
-    float f = (NdotH * a2 - NdotH) * NdotH + 1.0;
-    return a2 / (PI * f * f);
-}
-
-// Height-correlated Smith-GGX visibility
-float V_SmithGGXCorrelated(float NdotV, float NdotL, float alpha)
-{
-    float a2 = alpha * alpha;
-    float GGXV = NdotL * sqrt(NdotV * NdotV * (1.0 - a2) + a2);
-    float GGXL = NdotV * sqrt(NdotL * NdotL * (1.0 - a2) + a2);
-    return 0.5 / (GGXV + GGXL + 0.0001);
 }
 
 // Simple 3D noise for animated film thickness variation
@@ -250,7 +223,7 @@ void main()
     vec3 effective_F0 = mix(vec3(f0), thin_film_F0, u_iridescenceStrength);
 
     // Scalar fresnel for transmission calculations (use luminance of effective F0)
-    float fresnel = fresnel_schlick(NdotV, dot(effective_F0, vec3(0.2126, 0.7152, 0.0722)));
+    float fresnel = fresnel_schlick(dot(effective_F0, vec3(0.2126, 0.7152, 0.0722)), 1.0, NdotV);
 
     // Image-based lighting for reflection
     #ifdef USE_IMAGE_BASED_LIGHTING
@@ -321,11 +294,11 @@ void main()
         float NdotH = max(dot(N, H), 0.0);
         float VdotH = max(dot(V, H), 0.0);
 
-        float D = D_GGX(NdotH, alpha);
-        float Vis = V_SmithGGXCorrelated(NdotV, NdotL, alpha);
+        float D = distribution_ggx(NdotH, alpha);
+        float Vis = visibility_smith_ggx_correlated(NdotV, NdotL, alpha);
 
         // Use vectorized Fresnel with thin-film F0 for colored specular
-        vec3 F = fresnel_schlick_vec(VdotH, effective_F0);
+        vec3 F = fresnel_schlick(effective_F0, vec3(1.0), VdotH);
 
         vec3 spec = (D * Vis) * F * u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL;
 
@@ -345,11 +318,11 @@ void main()
         float dist = length(u_pointLights[i].position.xyz - v_world_position);
         float attenuation = point_light_attenuation(u_pointLights[i].position.w, 2.0, 0.1, dist);
 
-        float D = D_GGX(NdotH, alpha);
-        float Vis = V_SmithGGXCorrelated(NdotV, NdotL, alpha);
+        float D = distribution_ggx(NdotH, alpha);
+        float Vis = visibility_smith_ggx_correlated(NdotV, NdotL, alpha);
 
         // Use vectorized Fresnel with thin-film F0 for colored specular
-        vec3 F = fresnel_schlick_vec(VdotH, effective_F0);
+        vec3 F = fresnel_schlick(effective_F0, vec3(1.0), VdotH);
 
         vec3 spec = (D * Vis) * F * u_pointLights[i].color.rgb * attenuation * NdotL;
 
