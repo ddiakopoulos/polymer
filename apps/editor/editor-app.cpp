@@ -54,11 +54,13 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
     load_required_renderer_assets(asset_base, shaderMonitor);
     load_intrinsic_meshes(asset_base);
 
-    shaderMonitor.watch("wireframe",
-       asset_base + "/shaders/wireframe_vert.glsl",
-       asset_base + "/shaders/wireframe_frag.glsl",
-       asset_base + "/shaders/wireframe_geom.glsl",
-       asset_base + "/shaders/renderer");
+    // The renderer-wireframe program in the overlay queue: white at half opacity, back faces culled, no depth test
+    selection_material.opacity.set(0.5f);
+    selection_material.queue = render_queue::overlay;
+    selection_material.raster.cull = cull_mode::back;
+    selection_material.raster.blend = blend_mode::alpha;
+    selection_material.raster.depth_test = false;
+    selection_material.raster.depth_write = false;
 
     // Cascaded shadows at the library's 2048; the display transform keeps the library default, AgX (decision 5)
     renderer.reset(new pbr_renderer(asset_base));
@@ -390,8 +392,6 @@ void scene_editor_app::on_draw()
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
-    const float4x4 viewMatrix = cam.get_view_matrix();
-    const float4x4 viewProjectionMatrix = (projectionMatrix * viewMatrix);
 
     frame_outputs outputs;
     if (width > 0 && height > 0)   // a minimized window is 0x0, and render() throws on an empty size
@@ -400,6 +400,16 @@ void scene_editor_app::on_draw()
         frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
         frame.time = static_cast<float>(frame_time_s);
         debug_lines->submit(frame, true);
+        for (const entity e : gizmo->get_selection())
+        {
+            base_object & obj = the_scene.get_graph().get_object(e);
+            mesh_component * mesh = obj.get_component<mesh_component>();
+            if (!mesh) continue;
+            const transform_component * xform = obj.get_component<transform_component>();
+            draw_item item(mesh->mesh.get(), selection_material);
+            item.world = xform->get_world_transform().matrix() * make_scaling_matrix(xform->local_scale);
+            frame.items.push_back(item);
+        }
         if (show_grid) frame.custom.push_back(make_grid_draw(grid, grid_plane::xz, 0.25f, 1.f));
         editorProfiler.end("gather-scene");
 
@@ -414,35 +424,6 @@ void scene_editor_app::on_draw()
         gl_check_error(__FILE__, __LINE__);
     }
     debug_lines->clear();
-
-    // Draw selected objects as wireframe by directly
-    editorProfiler.begin("wireframe-rendering");
-    {
-        glDisable(GL_DEPTH_TEST);
-
-        gl_shader & program = wireframeHandle.get()->get_variant()->shader;
-
-        program.bind();
-        program.uniform("u_eyePos", cam.get_eye_point());
-        program.uniform("u_viewProjMatrix", viewProjectionMatrix);
-        for (const entity e : gizmo->get_selection())
-        {
-            base_object & obj = the_scene.get_graph().get_object(e);
-            auto * xform = obj.get_component<transform_component>();
-            const transform p = xform->get_world_transform();
-            const float3 scale = xform->local_scale;
-            const float4x4 modelMatrix = (p.matrix() * make_scaling_matrix(scale));
-            program.uniform("u_modelMatrix", modelMatrix);
-            if (auto * mesh = obj.get_component<mesh_component>())
-            {
-                mesh->draw();
-            }
-        }
-        program.unbind();
-
-        glEnable(GL_DEPTH_TEST);
-    }
-    editorProfiler.end("wireframe-rendering");
 
     // Render the gizmo behind imgui
     {

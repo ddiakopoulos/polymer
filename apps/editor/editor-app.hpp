@@ -55,7 +55,7 @@ struct scene_editor_app final : public polymer_app
     std::string working_dir_on_launch;
     std::string currently_open_scene {"New Scene"};
 
-    shader_handle wireframeHandle{ "wireframe" };
+    polymer_wireframe_material selection_material;   // the selection overlay: front-face edges at half opacity over the scene
 
     std::unique_ptr<gui::imgui_instance> igm;
     std::unique_ptr<material_editor_window> material_editor;

@@ -20,6 +20,7 @@
 
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/shader-library.hpp"
+#include "polymer-engine/renderer/frame-uniforms.hpp"
 
 using namespace polymer;
 
@@ -50,7 +51,9 @@ struct sample_gl_render_offscreen final : public polymer_app
 
     std::unique_ptr<simple_texture_view> view;
     gl_shader_monitor shader_mon;
-    shader_handle wireframe_handle{ "wireframe" };
+    shader_handle wireframe_handle{ "renderer-wireframe" };
+    gl_buffer view_block;       // PerView and PerObject (renderer_bindings.glsl), which renderer_vert.glsl reads
+    gl_buffer object_block;
     gl_renderable_grid grid;
 
     std::vector<sample_object> objects;
@@ -86,11 +89,11 @@ sample_gl_render_offscreen::sample_gl_render_offscreen() : polymer_app(1280, 720
     glNamedFramebufferTexture(renderFramebuffer, GL_DEPTH_ATTACHMENT, renderTextureDepth, 0);
     renderFramebuffer.check_complete();
 
-    // Assign a new shader_handle with id "wireframe"
-    shader_mon.watch("wireframe",
-        "../../assets/shaders/wireframe_vert.glsl",
-        "../../assets/shaders/wireframe_frag.glsl",
-        "../../assets/shaders/wireframe_geom.glsl",
+    // The renderer's wireframe program (renderer-util.hpp), drawn here without the renderer core
+    shader_mon.watch("renderer-wireframe",
+        "../../assets/shaders/renderer/renderer_vert.glsl",
+        "../../assets/shaders/renderer/wireframe_frag.glsl",
+        "../../assets/shaders/renderer/wireframe_geom.glsl",
         "../../assets/shaders/renderer");
 
     const geometry procedural_capsule = make_capsule(12, 0.5f, 2);
@@ -190,14 +193,28 @@ void sample_gl_render_offscreen::on_draw()
         auto default_wireframe_variant = wireframe_handle.get()->get_variant();
         auto & wireframe_prog = default_wireframe_variant->shader;
 
+        frame_uniforms::per_view view_uniforms = {};
+        view_uniforms.view = viewMatrix;
+        view_uniforms.projection = projectionMatrix;
+        view_uniforms.view_proj = viewProjectionMatrix;
+        view_uniforms.inv_view_proj = inverse(viewProjectionMatrix);
+        view_uniforms.eye = float4(cam.get_eye_point(), 1);
+        view_uniforms.near_clip = cam.nearclip;
+        view_uniforms.far_clip = cam.farclip;
+        view_block.set_buffer_data(sizeof(view_uniforms), &view_uniforms, GL_STREAM_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_view_binding, view_block);
+        glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_object_binding, object_block);
+
         wireframe_prog.bind();
         for (auto & object : objects)
         {
-            const float4x4 modelMatrix = object.t.matrix() * make_scaling_matrix(object.scale);
+            frame_uniforms::per_object object_uniforms = {};
+            object_uniforms.model = object.t.matrix() * make_scaling_matrix(object.scale);
+            object_uniforms.model_it = inverse(transpose(object_uniforms.model));
+            object_uniforms.model_view = viewMatrix * object_uniforms.model;
+            object_uniforms.color = float4(1, 1, 1, 1);
+            object_block.set_buffer_data(sizeof(object_uniforms), &object_uniforms, GL_STREAM_DRAW);
             wireframe_prog.uniform("u_color", selected_object == &object ? float4(1, 0, 0, 0.5f) : float4(1, 1, 1, 0.5));
-            wireframe_prog.uniform("u_eyePos", cam.get_eye_point());
-            wireframe_prog.uniform("u_viewProjMatrix", viewProjectionMatrix);
-            wireframe_prog.uniform("u_modelMatrix", modelMatrix);
             object.mesh.draw_elements();
         }
         wireframe_prog.unbind();

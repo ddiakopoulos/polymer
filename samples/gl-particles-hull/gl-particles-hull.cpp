@@ -24,6 +24,7 @@
 
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/shader-library.hpp"
+#include "polymer-engine/renderer/frame-uniforms.hpp"
 
 #include "polymer-model-io/model-io.hpp"
 
@@ -77,6 +78,8 @@ struct sample_gl_particle_hull final : public polymer_app
 
     gl_mesh convex_hull_mesh;
     geometry convex_hull_model;
+    gl_buffer view_block;       // PerView and PerObject (renderer_bindings.glsl), which renderer_vert.glsl reads
+    gl_buffer object_block;
     std::future<quickhull::convex_hull> hullFuture;
 
     gl_mesh sphere_mesh;
@@ -128,10 +131,11 @@ sample_gl_particle_hull::sample_gl_particle_hull() : polymer_app(1280, 720, "sam
         "../../assets/shaders/renderer/particle_system_vert.glsl",
         "../../assets/shaders/renderer/particle_system_frag.glsl");
 
-    shaderMonitor->watch("wireframe",
-        "../../assets/shaders/wireframe_vert.glsl",
-        "../../assets/shaders/wireframe_frag.glsl",
-        "../../assets/shaders/wireframe_geom.glsl",
+    // The renderer's wireframe program (renderer-util.hpp), drawn here without the renderer core
+    shaderMonitor->watch("renderer-wireframe",
+        "../../assets/shaders/renderer/renderer_vert.glsl",
+        "../../assets/shaders/renderer/wireframe_frag.glsl",
+        "../../assets/shaders/renderer/wireframe_geom.glsl",
         "../../assets/shaders/renderer");
 
     cam.look_at({ 0, 0, 2 }, { 0, 0.1f, 0 });
@@ -262,13 +266,31 @@ void sample_gl_particle_hull::on_draw()
     if (draw_hull)
     {
         glEnable(GL_BLEND);
-        shader_handle wireframe_shader_h("wireframe");
+
+        frame_uniforms::per_view view_uniforms = {};
+        view_uniforms.view = viewMatrix;
+        view_uniforms.projection = projectionMatrix;
+        view_uniforms.view_proj = viewProjectionMatrix;
+        view_uniforms.inv_view_proj = inverse(viewProjectionMatrix);
+        view_uniforms.eye = float4(cam.get_eye_point(), 1);
+        view_uniforms.near_clip = cam.nearclip;
+        view_uniforms.far_clip = cam.farclip;
+        view_block.set_buffer_data(sizeof(view_uniforms), &view_uniforms, GL_STREAM_DRAW);
+
+        frame_uniforms::per_object object_uniforms = {};
+        object_uniforms.model = Identity4x4;
+        object_uniforms.model_it = Identity4x4;
+        object_uniforms.model_view = viewMatrix;
+        object_uniforms.color = float4(1, 1, 1, 1);
+        object_block.set_buffer_data(sizeof(object_uniforms), &object_uniforms, GL_STREAM_DRAW);
+
+        glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_view_binding, view_block);
+        glBindBufferBase(GL_UNIFORM_BUFFER, frame_uniforms::per_object_binding, object_block);
+
+        shader_handle wireframe_shader_h("renderer-wireframe");
         gl_shader & wireframe_shader = wireframe_shader_h.get()->get_variant()->shader;
         wireframe_shader.bind();
         wireframe_shader.uniform("u_color", float4(0, 1, 1, 0.25f));
-        wireframe_shader.uniform("u_eyePos", cam.get_eye_point());
-        wireframe_shader.uniform("u_viewProjMatrix", viewProjectionMatrix);
-        wireframe_shader.uniform("u_modelMatrix", Identity4x4);
         convex_hull_mesh.draw_elements();
         wireframe_shader.unbind();
     }
