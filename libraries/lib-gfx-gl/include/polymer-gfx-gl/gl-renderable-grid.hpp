@@ -4,6 +4,20 @@
 #define renderable_grid_h
 
 #include "polymer-gfx-gl/gl-api.hpp"
+#include "polymer-gfx-gl/gl-render-target.hpp"
+
+// gl_renderable_grid: an infinite line grid on a coordinate plane, ray cast per pixel from one full-screen triangle.
+// - Grid units: lines every 10, 1 and 0.1 grid units (the 10-unit level carries the coloured axes), faded out between
+//   400 and 1000 grid units from the eye. A grid unit is units_per_meter world units: 1 in a metre world; a mm world
+//   that wants 1 m majors with 100 mm and 10 mm minors passes 100. draw() runs the shader in grid space through
+//   view * scaling(units_per_meter) and eye / units_per_meter, which projects every grid point where its world point
+//   projects, so the depth is the world's.
+// - Depth: a fragment writes the window depth of its plane point, 0.5 z_ndc + 0.5 (nothing calls glDepthRange or
+//   glClipControl), so the caller's depth test hides the grid behind nearer geometry.
+// - draw() sets alpha blending (SRC_ALPHA, ONE_MINUS_SRC_ALPHA, FUNC_ADD) with depth writes off, and afterwards restores
+//   the caller's blend enable, functions and equations, depth mask, program and vertex array. The depth test is the
+//   caller's. Inside the renderer core use make_grid_draw (polymer-engine/renderer/grid-draw.hpp).
+// - The VAO is created by the first draw (glCreateVertexArrays) in the context that draws: one grid per GL context.
 
 constexpr const char gl_grid_vert[] = R"(#version 450
 
@@ -102,10 +116,10 @@ float pristine_grid(in vec2 uv, in vec2 ddx, in vec2 ddy, vec2 line_width)
     return mix(grid2.x, 1.0, grid2.y);
 }
 
-float calc_depth(vec3 p)
+float window_depth(vec3 p)
 {
     vec4 v = u_view_projection * vec4(p, 1.0);
-    return v.z / v.w;
+    return 0.5 * (v.z / v.w) + 0.5;
 }
 
 void main()
@@ -179,7 +193,7 @@ void main()
         float axis_alpha = max(axis_x, axis_y);
         float final_alpha = is_axis ? axis_alpha * fade : level_alpha;
         frag_color = vec4(color, final_alpha);
-        gl_FragDepth = calc_depth(world_pos);
+        gl_FragDepth = window_depth(world_pos);
         return;
     }
 
@@ -190,7 +204,7 @@ void main()
     if (level_alpha > epsilon)
     {
         frag_color = vec4(vec3(0.3), level_alpha);
-        gl_FragDepth = calc_depth(world_pos);
+        gl_FragDepth = window_depth(world_pos);
         return;
     }
 
@@ -201,7 +215,7 @@ void main()
     if (level_alpha > epsilon)
     {
         frag_color = vec4(vec3(0.3), level_alpha);
-        gl_FragDepth = calc_depth(world_pos);
+        gl_FragDepth = window_depth(world_pos);
         return;
     }
 
@@ -230,45 +244,16 @@ namespace polymer
     class gl_renderable_grid
     {
         gl_shader grid_shader;
-        GLuint dummy_vao{ 0 };
+        gl_vertex_array_object vao;
 
     public:
 
-        gl_renderable_grid()
-        {
-            grid_shader = gl_shader(gl_grid_vert, gl_grid_frag);
-            glGenVertexArrays(1, &dummy_vao);
-        }
+        gl_renderable_grid() : grid_shader(gl_grid_vert, gl_grid_frag) {}
 
-        ~gl_renderable_grid()
+        void draw(const float4x4 & view_matrix, const float4x4 & projection_matrix, const float3 & camera_position, grid_plane plane = grid_plane::xz, float opacity = 1.0f, float units_per_meter = 1.0f)
         {
-            if (dummy_vao) glDeleteVertexArrays(1, &dummy_vao);
-        }
-
-        gl_renderable_grid(const gl_renderable_grid &) = delete;
-        gl_renderable_grid & operator=(const gl_renderable_grid &) = delete;
-
-        gl_renderable_grid(gl_renderable_grid && other) noexcept : grid_shader(std::move(other.grid_shader)), dummy_vao(other.dummy_vao)
-        {
-            other.dummy_vao = 0;
-        }
-
-        gl_renderable_grid & operator=(gl_renderable_grid && other) noexcept
-        {
-            if (this != &other)
-            {
-                if (dummy_vao) glDeleteVertexArrays(1, &dummy_vao);
-                grid_shader = std::move(other.grid_shader);
-                dummy_vao = other.dummy_vao;
-                other.dummy_vao = 0;
-            }
-            return *this;
-        }
-
-        void draw(const float4x4 & view_matrix, const float4x4 & projection_matrix, const float3 & camera_position, grid_plane plane = grid_plane::xz, float opacity = 1.0f)
-        {
-            float4x4 view_proj = projection_matrix * view_matrix;
-            float4x4 inv_view_proj = inverse(view_proj);
+            const float4x4 view_proj = projection_matrix * (view_matrix * make_scaling_matrix(units_per_meter));
+            const float4x4 inv_view_proj = inverse(view_proj);
 
             float3 near_bl = unproject_ndc(inv_view_proj, -1.0f, -1.0f, -1.0f);
             float3 near_br = unproject_ndc(inv_view_proj, 1.0f, -1.0f, -1.0f);
@@ -286,23 +271,45 @@ namespace polymer
             float3 far_x = far_br - far_bl;
             float3 far_y = far_tl - far_bl;
 
-            grid_shader.bind();
+            const bool blend = glIsEnabled(GL_BLEND) == GL_TRUE;
+            GLint blend_src_rgb = GL_ONE, blend_dst_rgb = GL_ZERO, blend_src_alpha = GL_ONE, blend_dst_alpha = GL_ZERO;
+            GLint blend_equation_rgb = GL_FUNC_ADD, blend_equation_alpha = GL_FUNC_ADD;
+            GLboolean depth_write = GL_TRUE;
+            GLint program = 0, vertex_array = 0;
+            glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb);
+            glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
+            glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_alpha);
+            glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_alpha);
+            glGetIntegerv(GL_BLEND_EQUATION_RGB, &blend_equation_rgb);
+            glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blend_equation_alpha);
+            glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_write);
+            glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+            glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertex_array);
 
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+            glBlendEquation(GL_FUNC_ADD);
+            glDepthMask(GL_FALSE);
+
+            grid_shader.bind();
             grid_shader.uniform("u_near_origin", float4(near_origin, 0.0f));
             grid_shader.uniform("u_near_x", float4(near_x, 0.0f));
             grid_shader.uniform("u_near_y", float4(near_y, 0.0f));
             grid_shader.uniform("u_far_origin", float4(far_origin, 0.0f));
             grid_shader.uniform("u_far_x", float4(far_x, 0.0f));
             grid_shader.uniform("u_far_y", float4(far_y, 0.0f));
-            grid_shader.uniform("u_view_position", float4(camera_position, opacity));
+            grid_shader.uniform("u_view_position", float4(camera_position / units_per_meter, opacity));
             grid_shader.uniform("u_view_projection", view_proj);
             grid_shader.uniform("u_plane", static_cast<int32_t>(plane));
+            draw_fullscreen_triangle(vao);
 
-            glBindVertexArray(dummy_vao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            glBindVertexArray(0);
-
-            grid_shader.unbind();
+            if (blend) glEnable(GL_BLEND);
+            else glDisable(GL_BLEND);
+            glBlendFuncSeparate(static_cast<GLenum>(blend_src_rgb), static_cast<GLenum>(blend_dst_rgb), static_cast<GLenum>(blend_src_alpha), static_cast<GLenum>(blend_dst_alpha));
+            glBlendEquationSeparate(static_cast<GLenum>(blend_equation_rgb), static_cast<GLenum>(blend_equation_alpha));
+            glDepthMask(depth_write);
+            glUseProgram(static_cast<GLuint>(program));
+            glBindVertexArray(static_cast<GLuint>(vertex_array));
         }
 
     };

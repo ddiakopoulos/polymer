@@ -6,6 +6,7 @@
 #include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/frame-uniforms.hpp"
 #include "polymer-engine/renderer/renderer-debug.hpp"
+#include "polymer-engine/renderer/grid-draw.hpp"
 #include "polymer-engine/renderer/unlit-material.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
@@ -16,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -30,6 +32,7 @@
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 // renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
 // renderer_gate_lib_functions evaluates lib/color.glsl and lib/brdf.glsl (PC5) at known values.
+// renderer_gate_grid checks the grid's window depth, make_grid_draw and the standalone draw's state restore (PC8).
 
 // GL state read inside a material's bind() or a custom draw's callback
 struct renderer_gate_observation
@@ -655,6 +658,117 @@ inline void renderer_gate_lib_functions(gfx_gate_tally & tally, const std::strin
     }
 }
 
+// gl_renderable_grid and make_grid_draw (PC8), through renderer_gate_view at 64x48 and 1 sample: the grid on the xy plane
+// (z = 0) faces the camera at distance 2, so its x axis (red, alpha about 0.6 at full opacity) runs along window row 24.
+// An occluder over the left half of the view 0.02 in front of the plane must hide the grid (the old NDC depth, 0.919
+// against the occluder's window depth 0.959, did not); 0.02 behind it, the axis shows over it.
+inline void renderer_gate_grid(gfx_gate_tally & tally, const std::string & asset_dir)
+{
+    try
+    {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+        const int2 size = {64, 48};
+        const std::string renderer_dir = asset_dir + "/shaders/renderer";
+        const std::string vertex = assemble_shader_source({renderer_dir + "/renderer_vert.glsl"}, {renderer_dir}, {}).text;
+        const std::string constant_fragment = "#version 450\nuniform vec4 u_color;\nout vec4 f_color;\nvoid main() { f_color = u_color; }\n";
+        const float4 occluder_color = {0.5f, 0.25f, 0.f, 1.f};
+        const float4 clear_color = {0.f, 0.f, 0.f, 1.f};
+
+        renderer_gate_material occluder;
+        occluder.id = "grid-occluder";
+        occluder.program = gl_shader(vertex, constant_fragment);
+        occluder.color = occluder_color;
+
+        polymer::geometry front_geometry;
+        front_geometry.vertices = {{-10.f, -10.f, 0.02f}, {0.f, -10.f, 0.02f}, {0.f, 10.f, 0.02f}, {-10.f, 10.f, 0.02f}};
+        front_geometry.faces = {{0, 1, 2}, {0, 2, 3}};
+        gl_mesh front = polymer::make_mesh_from_geometry(front_geometry);
+
+        polymer::geometry behind_geometry = front_geometry;
+        for (float3 & v : behind_geometry.vertices) v.z = -0.02f;
+        gl_mesh behind = polymer::make_mesh_from_geometry(behind_geometry);
+
+        polymer::gl_renderable_grid grid;
+        const polymer::custom_draw grid_draw = polymer::make_grid_draw(grid, polymer::grid_plane::xy, 1.f, 1.f);
+        gfx_gate_check(tally, grid_draw.queue == polymer::render_queue::translucent && grid_draw.sort_key == std::numeric_limits<int32_t>::min() && grid_draw.raster.blend == polymer::blend_mode::alpha &&
+                       grid_draw.raster.depth_test && !grid_draw.raster.depth_write && grid_draw.raster.cull == polymer::cull_mode::none,
+                       "grid: make_grid_draw is the first translucent draw, alpha blended, depth tested without depth writes, no cull");
+
+        polymer::frame_input frame;
+        frame.view = renderer_gate_view(static_cast<float>(size.x) / static_cast<float>(size.y));
+        frame.lights.shadow_light = -1;
+        frame.clear_color = clear_color;
+        frame.custom.push_back(grid_draw);
+
+        polymer::pbr_renderer renderer(asset_dir);
+        polymer::renderer_settings settings;
+        settings.msaa_samples = 1;
+        polymer::output_target out;
+        out.rect = int4(0, 0, size.x, size.y);
+
+        polymer::frame_input in_front = frame;
+        in_front.items.emplace_back(front, occluder);
+        std::vector<float> texels = gfx_gate_read_color(renderer.render(in_front, settings, out).hdr, size.x * size.y);
+        bool hidden = true;
+        for (int y = 0; y < size.y; ++y) for (int x = 0; x <= 30; ++x) if (renderer_gate_texel(texels, size, x, y) != occluder_color) hidden = false;
+        gfx_gate_check(tally, hidden && renderer_gate_texel(texels, size, 48, 24) != clear_color, "grid: window depth, an occluder 0.02 in front of the plane hides the grid, which shows beside it");
+
+        polymer::frame_input in_behind = frame;
+        in_behind.items.emplace_back(behind, occluder);
+        texels = gfx_gate_read_color(renderer.render(in_behind, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_texel(texels, size, 16, 24) != occluder_color, "grid: an occluder 0.02 behind the plane shows the axis over it");
+
+        // The standalone draw into a target of its own, from a deliberately odd blend state, a depth mask on, a program and a VAO
+        const polymer::gl_state_snapshot saved = polymer::capture_gl_state();
+        polymer::gl_render_target target;
+        target.ensure(size, 1, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
+        const float transparent[4] = {0.f, 0.f, 0.f, 0.f};
+        const float depth_one = 1.f;
+        glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer());
+        glViewport(0, 0, size.x, size.y);
+        gfx_gate_write_everything();
+        glClearNamedFramebufferfv(target.framebuffer(), GL_COLOR, 0, transparent);
+        glClearNamedFramebufferfv(target.framebuffer(), GL_DEPTH, 0, &depth_one);
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDisable(GL_CULL_FACE);
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+        glDisable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_DST_ALPHA);
+        glBlendEquationSeparate(GL_FUNC_REVERSE_SUBTRACT, GL_MAX);
+        gl_vertex_array_object probe_vao;
+        const GLuint probe_vertex_array = probe_vao;
+        glUseProgram(occluder.program.handle());
+        glBindVertexArray(probe_vertex_array);
+        renderer_gate_no_gl_error();
+
+        grid.draw(frame.view.view, frame.view.projection, frame.view.eye, polymer::grid_plane::xy, 1.f, 1.f);
+
+        GLboolean depth_write = GL_FALSE;
+        glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_write);
+        const bool restored = glIsEnabled(GL_BLEND) == GL_FALSE && gfx_gate_integer(GL_BLEND_SRC_RGB) == GL_ONE && gfx_gate_integer(GL_BLEND_DST_RGB) == GL_ONE &&
+                              gfx_gate_integer(GL_BLEND_SRC_ALPHA) == GL_ZERO && gfx_gate_integer(GL_BLEND_DST_ALPHA) == GL_DST_ALPHA &&
+                              gfx_gate_integer(GL_BLEND_EQUATION_RGB) == GL_FUNC_REVERSE_SUBTRACT && gfx_gate_integer(GL_BLEND_EQUATION_ALPHA) == GL_MAX && depth_write == GL_TRUE &&
+                              gfx_gate_integer(GL_CURRENT_PROGRAM) == static_cast<GLint>(occluder.program.handle()) && gfx_gate_integer(GL_VERTEX_ARRAY_BINDING) == static_cast<GLint>(probe_vertex_array);
+        gfx_gate_check(tally, restored, "grid: draw() restores the caller's blend enable, functions, equations, depth mask, program and vertex array");
+
+        // The red axis (1, 0.2, 0.2) at alpha a over the transparent clear: blended, red = a < 1 and alpha = a^2 (unblended: red 1, alpha a)
+        const float4 axis = renderer_gate_texel(gfx_gate_read_color(target.color(), size.x * size.y), size, 48, 24);
+        const std::vector<float> depths = gfx_gate_read_depth(target.depth(), size.x * size.y);
+        gfx_gate_check(tally, axis.x > 0.1f && axis.x < 0.99f && std::abs(axis.w - axis.x * axis.x) < 0.01f && std::all_of(depths.begin(), depths.end(), [](float d) { return d == 1.f; }),
+                       "grid: draw() blends (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) and writes no depth");
+        gfx_gate_check(tally, renderer_gate_no_gl_error(), "grid: no GL error");
+
+        polymer::restore_gl_state(saved, 0);
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("grid: ") + e.what());
+    }
+}
+
 inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_dir)
 {
     renderer_gate_draw_order(tally);
@@ -1086,6 +1200,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
 
     renderer_gate_debug_draw(tally, asset_dir);
     renderer_gate_lib_functions(tally, asset_dir);
+    renderer_gate_grid(tally, asset_dir);
 }
 
 // The indices of the items gather_frame made for an entity: its mesh, at world pose * local scale

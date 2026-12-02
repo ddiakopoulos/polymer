@@ -36,6 +36,9 @@
 //              unlit_frag.glsl); renderer-debug.hpp is the ECS-free debug_draw batch (line, box, obb, frustum, submit, clear;
 //              aabb_corners, obb_corners, frustum_corners): global_debug_mesh_manager, the debug-renderer and unlit-vertex-color
 //              programs and their shaders are removed.
-#define POLYMER_API_VERSION 11
+//          12 = gl_renderable_grid writes window depth (0.5 z_ndc + 0.5) and takes units_per_meter; draw() sets alpha blending
+//              with depth writes off and restores the caller's blend state, depth mask, program and VAO (it used to leave
+//              the blend state to the caller and unbind program and VAO); DSA VAO; renderer/grid-draw.hpp make_grid_draw.
+#define POLYMER_API_VERSION 12
 
 #endif // end polymer_api_version_hpp

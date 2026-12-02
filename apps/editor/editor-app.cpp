@@ -401,6 +401,7 @@ void scene_editor_app::on_draw()
         frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
         frame.time = static_cast<float>(frame_time_s);
         debug_lines->submit(frame, true);
+        if (show_grid) frame.custom.push_back(make_grid_draw(grid, grid_plane::xz, 0.25f, 1.f));
         editorProfiler.end("gather-scene");
 
         // The renderer presents into the screen framebuffer
@@ -411,11 +412,6 @@ void scene_editor_app::on_draw()
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
-
-        if (show_grid)
-        {
-            grid.draw(viewMatrix, projectionMatrix, cam.get_eye_point(), grid_plane::xz, 0.25f);
-        }
         gl_check_error(__FILE__, __LINE__);
     }
     debug_lines->clear();

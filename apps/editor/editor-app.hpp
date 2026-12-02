@@ -21,6 +21,7 @@
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/renderer-debug.hpp"
+#include "polymer-engine/renderer/grid-draw.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/profiling.hpp"
 #include "polymer-engine/asset/asset-resolver.hpp"
