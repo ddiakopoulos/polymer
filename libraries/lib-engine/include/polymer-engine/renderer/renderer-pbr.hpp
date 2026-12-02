@@ -15,6 +15,7 @@
 #include "polymer-engine/renderer/frame-uniforms.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -39,7 +40,8 @@
 //   demand at 1 sample, the shadow array on the first shadowed frame, the post chain's display and ping targets.
 //   Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
-//   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
+//   item.cast_shadow && material.cast_shadows, drawn front-face culled once per cascade layer (depth_only, no geometry
+//   shader).
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
 // - custom_draw is for meshless or full-screen passes only: render() applies its raster and calls draw(ctx) inside the
@@ -133,7 +135,7 @@ namespace polymer
         gl_render_target resolve;
         gl_render_target scene_copy;
         gl_texture_2d_array shadow_array;
-        gl_framebuffer shadow_framebuffer;
+        std::array<gl_framebuffer, frame_uniforms::num_cascades> shadow_layers;     // layer c of shadow_array as depth
         post_chain post;                // owns the renderer's full-screen VAO
 
         void initialize();

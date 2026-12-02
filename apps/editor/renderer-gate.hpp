@@ -27,7 +27,8 @@
 // glGet* calls and texture readbacks, plus make_draw_order, the material raster mapping and check_sampler_budget on their own. Failures print through
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
 // down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view; for the
-// double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25.
+// double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25; for the caster pass,
+// the triangle wound away from the sun.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 // renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
@@ -1102,6 +1103,39 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             gfx_gate_check(tally, renderer_gate_texel(gfx_gate_read_color(o.hdr, base_size.x * base_size.y), base_size, base_size.x / 2, base_size.y / 2) == triangle_color, name + ": hdr centre is the triangle colour");
         }
         settings.shadow.resolution = 2048;
+
+        // The caster pass draws each cascade layer in turn (PC6). Casters cull front faces, so the caster is the triangle
+        // wound away from the sun; it lies inside both cascades of renderer_gate_view, each layer cleared to 1 around it.
+        polymer::geometry away_geometry = triangle_geometry;
+        away_geometry.faces = {{0, 2, 1}};
+        gl_mesh away = polymer::make_mesh_from_geometry(away_geometry);
+        polymer::frame_input caster = basic;
+        caster.items.clear();
+        caster.items.emplace_back(away, solid);
+        const polymer::shadow_settings saved_shadow = settings.shadow;
+        settings.shadow.enabled = true;
+        settings.shadow.resolution = 256;
+        {
+            probe->clear();
+            renderer.render(caster, settings, out);
+            const GLsizei layer_texels = 256 * 256;
+            const GLuint array = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].frame_units[0]) : 0;
+            const std::vector<float> depths = array != 0 ? gfx_gate_read_depth(array, layer_texels * static_cast<GLsizei>(polymer::frame_uniforms::num_cascades)) : std::vector<float>();
+            bool layers_hold_caster = depths.size() == static_cast<size_t>(layer_texels) * polymer::frame_uniforms::num_cascades;
+            for (size_t c = 0; layers_hold_caster && c < polymer::frame_uniforms::num_cascades; ++c)
+            {
+                float nearest = 1.f;
+                float farthest = 0.f;
+                for (size_t i = c * layer_texels; i < (c + 1) * layer_texels; ++i)
+                {
+                    nearest = std::min(nearest, depths[i]);
+                    farthest = std::max(farthest, depths[i]);
+                }
+                layers_hold_caster = nearest < 1.f && farthest == 1.f;
+            }
+            gfx_gate_check(tally, layers_hold_caster, "renderer shadow: every cascade layer holds the caster (depth < 1) inside its clear (depth 1)");
+        }
+        settings.shadow = saved_shadow;
 
         // Adversarial entry state, at 1 and 4 samples, shadows off and on, with a reads_scene_color item
         GLuint framebuffer = 0, vertex_array = 0, pack_buffer = 0, texture = 0, sampler = 0;

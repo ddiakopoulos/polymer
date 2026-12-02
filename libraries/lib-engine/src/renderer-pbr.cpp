@@ -26,7 +26,7 @@ inline gl_shader compile_core_program(const std::string & label, const std::stri
     }
 }
 
-// The cascade geometry shader takes triangles
+// Only triangle meshes cast: the caster pass culls front faces, which a line or a point does not have
 inline bool is_triangle_mode(GLenum mode) { return mode == GL_TRIANGLES || mode == GL_TRIANGLE_STRIP || mode == GL_TRIANGLE_FAN; }
 
 // Clears and blits obey the scissor test and the write masks
@@ -56,8 +56,7 @@ namespace polymer
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
 
         const std::string shaders = asset_dir + "/shaders";
-        shadow_program = compile_core_program("shadow program", shaders + "/renderer/shadowcascade_vert.glsl", shaders + "/renderer/shadowcascade_frag.glsl",
-                                              shaders + "/renderer/shadowcascade_geom.glsl", {shaders + "/renderer"});
+        shadow_program = compile_core_program("shadow program", shaders + "/renderer/depth_only_vert.glsl", shaders + "/renderer/depth_only_frag.glsl", "", {});
         dfg_lut = generate_dfg_lut(128);
 
         const float depth_one = 1.f;
@@ -86,8 +85,11 @@ namespace polymer
         const GLsizei size = static_cast<GLsizei>(resolution);
         if (shadow_array.handle != 0 && shadow_array.width == size) return;
         shadow_array.allocate(size, size, frame_uniforms::num_cascades, GL_DEPTH_COMPONENT32F, 1);
-        glNamedFramebufferTexture(shadow_framebuffer, GL_DEPTH_ATTACHMENT, shadow_array, 0);
-        if (glCheckNamedFramebufferStatus(shadow_framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("pbr_renderer: incomplete shadow framebuffer");
+        for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
+        {
+            glNamedFramebufferTextureLayer(shadow_layers[c], GL_DEPTH_ATTACHMENT, shadow_array, 0, static_cast<GLint>(c));
+            if (glCheckNamedFramebufferStatus(shadow_layers[c], GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("pbr_renderer: incomplete shadow framebuffer");
+        }
     }
 
     void pbr_renderer::release_targets()
@@ -97,7 +99,7 @@ namespace polymer
         scene_copy.release();
         post.release_targets();
         shadow_array = gl_texture_2d_array();
-        shadow_framebuffer = gl_framebuffer();
+        for (gl_framebuffer & layer : shadow_layers) layer = gl_framebuffer();
     }
 
     frame_outputs pbr_renderer::render(const frame_input & frame, const renderer_settings & settings, const output_target & out)
@@ -189,23 +191,27 @@ namespace polymer
         if (shadowed)
         {
             const GLsizei resolution = static_cast<GLsizei>(settings.shadow.resolution);
-            glBindFramebuffer(GL_FRAMEBUFFER, shadow_framebuffer);
             glViewport(0, 0, resolution, resolution);
             glDisable(GL_SCISSOR_TEST);
             glFrontFace(GL_CCW);
             raster_state caster;
             caster.cull = cull_mode::front;
             apply_raster_state(caster);
-            glClearNamedFramebufferfv(shadow_framebuffer, GL_DEPTH, 0, &depth_one);
 
+            // One pass per cascade layer
             shadow_program.bind();
-            shadow_program.uniform("u_cascadeViewMatrixArray", frame_uniforms::num_cascades, cascades.view_matrices);
-            shadow_program.uniform("u_cascadeProjMatrixArray", frame_uniforms::num_cascades, cascades.proj_matrices);
-            for (const draw_item & item : frame.items)
+            for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
             {
-                if (!item.cast_shadow || !item.material.get().cast_shadows || !is_triangle_mode(item.mesh.get().get_draw_mode())) continue;
-                shadow_program.uniform("u_modelShadowMatrix", item.world);
-                item.mesh.get().draw_elements();
+                glBindFramebuffer(GL_FRAMEBUFFER, shadow_layers[c]);
+                glClearNamedFramebufferfv(shadow_layers[c], GL_DEPTH, 0, &depth_one);
+                shadow_program.uniform("u_view", cascades.view_matrices[c]);
+                shadow_program.uniform("u_projection", cascades.proj_matrices[c]);
+                for (const draw_item & item : frame.items)
+                {
+                    if (!item.cast_shadow || !item.material.get().cast_shadows || !is_triangle_mode(item.mesh.get().get_draw_mode())) continue;
+                    shadow_program.uniform("u_model", item.world);
+                    item.mesh.get().draw_elements();
+                }
             }
         }
 
