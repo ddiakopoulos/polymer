@@ -28,7 +28,7 @@
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
 // down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view; for the
 // double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25; for the caster pass,
-// the triangle wound away from the sun.
+// the triangle facing the sun and the same triangle wound away from it.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 // renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
@@ -176,6 +176,31 @@ inline float4 renderer_gate_texel(const std::vector<float> & texels, const int2 
 inline float renderer_gate_depth_at(const std::vector<float> & depths, const int2 & size, int x, int y)
 {
     return depths[static_cast<size_t>(y) * static_cast<size_t>(size.x) + static_cast<size_t>(x)];
+}
+
+// The shadow array has exactly `layers` layers, and each holds a caster (depth < 1) inside its clear (depth 1)
+inline bool renderer_gate_layers_hold_caster(GLuint array, GLint layers)
+{
+    if (array == 0) return false;
+    GLint width = 0, height = 0, depth = 0;
+    glGetTextureLevelParameteriv(array, 0, GL_TEXTURE_WIDTH, &width);
+    glGetTextureLevelParameteriv(array, 0, GL_TEXTURE_HEIGHT, &height);
+    glGetTextureLevelParameteriv(array, 0, GL_TEXTURE_DEPTH, &depth);
+    if (depth != layers || width <= 0 || height <= 0) return false;
+    const size_t layer_texels = static_cast<size_t>(width) * static_cast<size_t>(height);
+    const std::vector<float> depths = gfx_gate_read_depth(array, static_cast<GLsizei>(layer_texels * static_cast<size_t>(layers)));
+    for (size_t c = 0; c < static_cast<size_t>(layers); ++c)
+    {
+        float nearest = 1.f;
+        float farthest = 0.f;
+        for (size_t i = c * layer_texels; i < (c + 1) * layer_texels; ++i)
+        {
+            nearest = std::min(nearest, depths[i]);
+            farthest = std::max(farthest, depths[i]);
+        }
+        if (!(nearest < 1.f && farthest == 1.f)) return false;
+    }
+    return true;
 }
 
 // make_draw_order: queues first, then sort keys; on ties items before custom draws, then submission order (CPU only)
@@ -1104,8 +1129,9 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         }
         settings.shadow.resolution = 2048;
 
-        // The caster pass draws each cascade layer in turn (PC6). Casters cull front faces, so the caster is the triangle
-        // wound away from the sun; it lies inside both cascades of renderer_gate_view, each layer cleared to 1 around it.
+        // The caster pass draws each cascade layer in turn (PC6) with cull none (X2), so the triangle facing the sun (basic)
+        // and the one wound away from it both cast; each lies inside both cascades of renderer_gate_view, each layer
+        // cleared to 1 around it.
         polymer::geometry away_geometry = triangle_geometry;
         away_geometry.faces = {{0, 2, 1}};
         gl_mesh away = polymer::make_mesh_from_geometry(away_geometry);
@@ -1115,25 +1141,15 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         const polymer::shadow_settings saved_shadow = settings.shadow;
         settings.shadow.enabled = true;
         settings.shadow.resolution = 256;
+        const std::vector<std::reference_wrapper<const polymer::frame_input>> windings = {basic, caster};
+        const std::vector<std::string> winding_names = {"facing the sun", "wound away from the sun"};
+        for (size_t k = 0; k < windings.size(); ++k)
         {
             probe->clear();
-            renderer.render(caster, settings, out);
-            const GLsizei layer_texels = 256 * 256;
+            renderer.render(windings[k].get(), settings, out);
             const GLuint array = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].frame_units[0]) : 0;
-            const std::vector<float> depths = array != 0 ? gfx_gate_read_depth(array, layer_texels * static_cast<GLsizei>(polymer::frame_uniforms::num_cascades)) : std::vector<float>();
-            bool layers_hold_caster = depths.size() == static_cast<size_t>(layer_texels) * polymer::frame_uniforms::num_cascades;
-            for (size_t c = 0; layers_hold_caster && c < polymer::frame_uniforms::num_cascades; ++c)
-            {
-                float nearest = 1.f;
-                float farthest = 0.f;
-                for (size_t i = c * layer_texels; i < (c + 1) * layer_texels; ++i)
-                {
-                    nearest = std::min(nearest, depths[i]);
-                    farthest = std::max(farthest, depths[i]);
-                }
-                layers_hold_caster = nearest < 1.f && farthest == 1.f;
-            }
-            gfx_gate_check(tally, layers_hold_caster, "renderer shadow: every cascade layer holds the caster (depth < 1) inside its clear (depth 1)");
+            gfx_gate_check(tally, renderer_gate_layers_hold_caster(array, static_cast<GLint>(polymer::frame_uniforms::num_cascades)),
+                           "renderer shadow: the triangle " + winding_names[k] + " casts into every cascade layer (depth < 1) inside its clear (depth 1)");
         }
 
         // The cascades span the view's near clip to the shadow distance, clamped to the far clip (renderer_gate_view: 0.1, 10)

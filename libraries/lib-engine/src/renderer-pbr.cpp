@@ -26,7 +26,7 @@ inline gl_shader compile_core_program(const std::string & label, const std::stri
     }
 }
 
-// Only triangle meshes cast: the caster pass culls front faces, which a line or a point does not have
+// Only triangle meshes cast: a line or a point has no area to cast, and the caster's polygon offset moves filled polygons only
 inline bool is_triangle_mode(GLenum mode) { return mode == GL_TRIANGLES || mode == GL_TRIANGLE_STRIP || mode == GL_TRIANGLE_FAN; }
 
 // Clears and blits obey the scissor test and the write masks
@@ -195,7 +195,8 @@ namespace polymer
             glDisable(GL_SCISSOR_TEST);
             glFrontFace(GL_CCW);
             raster_state caster;
-            caster.cull = cull_mode::front;
+            caster.cull = cull_mode::none;
+            caster.polygon_offset = settings.shadow.polygon_offset;
             apply_raster_state(caster);
 
             // One pass per cascade layer

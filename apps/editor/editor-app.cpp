@@ -730,6 +730,7 @@ void scene_editor_app::on_draw()
                     ImGui::SliderFloat("Cascade Split", &render_settings.shadow.split_lambda, 0.05f, 1.0f);
                     int filter = static_cast<int>(render_settings.shadow.filter);
                     if (gui::Combo("Filter", &filter, {"Hard", "PCF 3x3"})) render_settings.shadow.filter = static_cast<shadow_filter>(filter);
+                    ImGui::SliderFloat2("Polygon Offset", render_settings.shadow.polygon_offset.data(), 0.f, 8.f);
                     ImGui::SliderFloat("Bias", &render_settings.shadow.bias, 0.f, 0.005f, "%.5f");
                     ImGui::TreePop();
                 }

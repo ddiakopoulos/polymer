@@ -40,8 +40,8 @@
 //   demand at 1 sample, the shadow array on the first shadowed frame, the post chain's display and ping targets.
 //   Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
-//   item.cast_shadow && material.cast_shadows, drawn front-face culled once per cascade layer (depth_only, no geometry
-//   shader).
+//   item.cast_shadow && material.cast_shadows, drawn with cull none and settings.shadow.polygon_offset once per cascade
+//   layer (depth_only, no geometry shader), so open sheets and cards cast from either side.
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
 // - custom_draw is for meshless or full-screen passes only: render() applies its raster and calls draw(ctx) inside the
@@ -62,6 +62,7 @@ namespace polymer
         float distance = 100.f;         // view-space depth where the last cascade ends, clamped to the view's far clip
         float split_lambda = 0.095f;
         shadow_filter filter = shadow_filter::pcf3x3;
+        float2 polygon_offset = {2.5f, 4.f};    // glPolygonOffset(factor, units) on every caster, which culls no face
         float bias = 0.0005f;           // subtracted from the receiver's light-space depth
     };
 
