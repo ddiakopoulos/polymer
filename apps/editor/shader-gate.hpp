@@ -9,7 +9,6 @@
 #include "polymer-engine/material.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/scene.hpp"
-#include "polymer-core/util/file-io.hpp"
 
 #include "renderer-gate.hpp"
 
