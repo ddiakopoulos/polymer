@@ -8,7 +8,6 @@
 
 #include "polymer-gfx-gl/gl-loaders.hpp"
 #include "polymer-gfx-gl/gl-procedural-mesh.hpp"
-#include "polymer-gfx-gl/gl-post-processing.hpp"
 #include "polymer-gfx-gl/post/gl-unreal-bloom.hpp"
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
@@ -322,9 +321,11 @@ struct sample_waterfall_fft final : public polymer_app
     visualization_params viz_params;
     taa_params taa_config;
 
-    // Post-processing
-    gl_effect_composer composer;
+    // Post-processing: bloom as an HDR pass, then the display transform (ACES Hill, the sample's look)
+    std::unique_ptr<post_chain> post;
     std::shared_ptr<gl_unreal_bloom> bloom_pass;
+    std::vector<std::shared_ptr<post_pass>> hdr_passes;
+    display_transform display;
     taa_state taa;
     std::vector<float> window_coefficients;
     std::vector<float> fft_input;
@@ -445,16 +446,16 @@ sample_waterfall_fft::sample_waterfall_fft() : polymer_app(1920, 1200, "waterfal
     taa_velocity_shader = gl_shader( read_file_text(asset_base + "/shaders/waterfall-fft/waterfall_taa_velocity_vert.glsl"), read_file_text(asset_base + "/shaders/waterfall-fft/waterfall_taa_velocity_frag.glsl"));
     taa_resolve_shader = gl_shader(fullscreen_vert, read_file_text(asset_base + "/shaders/waterfall-fft/waterfall_taa_resolve_frag.glsl"));
 
-    // Post-processing (bloom + tonemapping)
+    // Post-processing (bloom, then the display transform)
+    post.reset(new post_chain(asset_base));
     bloom_pass = std::make_shared<gl_unreal_bloom>(asset_base);
-    bloom_pass->config.tonemap_mode = 3; // ACES (Hill fit)
-    composer.add_pass(bloom_pass);
+    hdr_passes = {bloom_pass};
+    display.op = tonemap_operator::aces_hill;
 
     setup_fft();
     setup_waterfall_mesh();
     setup_hdr_framebuffer(width, height);
     if (taa_config.enabled) setup_taa_buffers(width, height);
-    composer.resize(width, height);
 
     current_width = width;
     current_height = height;
@@ -907,7 +908,6 @@ void sample_waterfall_fft::on_window_resize(int2 size)
         hdr_framebuffer = gl_framebuffer();
 
         setup_hdr_framebuffer(size.x, size.y);
-        composer.resize(size.x, size.y);
 
         // Recreate TAA buffers on resize
         if (taa_config.enabled)
@@ -1212,9 +1212,10 @@ void sample_waterfall_fft::on_draw()
         render_taa_resolve_pass(width, height);
     }
 
-    // Step 3: Bloom + composite to screen
+    // Step 3: Bloom, the display transform, and the present to the screen
     GLuint source_texture = taa_config.enabled ? static_cast<GLuint>(taa_history_tex[taa.history_index]) : static_cast<GLuint>(hdr_color_texture);
-    composer.render(source_texture, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    post->run(source_texture, int2(width, height), 0.f, display, hdr_passes, {}, output_target{0, int4(0, 0, width, height)});
 
     if (show_imgui)
     {
@@ -1389,19 +1390,19 @@ void sample_waterfall_fft::on_draw()
         ImGui::Separator();
         ImGui::Text("Post Processing");
 
-        ImGui::Checkbox("Enable Bloom", &bloom_pass->config.bloom_enabled);
-        if (bloom_pass->config.bloom_enabled)
+        ImGui::Checkbox("Enable Bloom", &bloom_pass->enabled);
+        if (bloom_pass->enabled)
         {
         ImGui::SliderFloat("Threshold", &bloom_pass->config.threshold, 0.0f, 2.0f);
         ImGui::SliderFloat("Knee", &bloom_pass->config.knee, 0.0f, 1.0f);
         ImGui::SliderFloat("Strength", &bloom_pass->config.strength, 0.0f, 3.0f);
         ImGui::SliderFloat("Radius", &bloom_pass->config.radius, 0.0f, 1.0f);
         }
-        ImGui::SliderFloat("Exposure", &bloom_pass->config.exposure, 0.1f, 5.0f);
-        ImGui::SliderFloat("Gamma", &bloom_pass->config.gamma, 1.0f, 3.0f);
+        ImGui::SliderFloat("Exposure (EV)", &display.exposure_ev, -4.0f, 4.0f);
 
-        const char * tonemap_names[] = {"None", "Filmic", "Hejl", "ACES (Hill)", "ACES (Narkowicz)"};
-        ImGui::Combo("Tonemapping", &bloom_pass->config.tonemap_mode, tonemap_names, IM_ARRAYSIZE(tonemap_names));
+        const std::array<const char *, 8> tonemap_names = tonemap_operator_names();
+        int tonemap = static_cast<int>(display.op);
+        if (ImGui::Combo("Tonemapping", &tonemap, tonemap_names.data(), static_cast<int>(tonemap_names.size()))) display.op = static_cast<tonemap_operator>(tonemap);
 
         ImGui::Separator();
         ImGui::Text("Temporal Anti-Aliasing");

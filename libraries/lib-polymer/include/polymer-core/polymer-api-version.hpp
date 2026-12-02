@@ -28,6 +28,10 @@
 //              gather_frame; old pbr_renderer, render_payload, render_component removed; scene::reset(bool). Headers
 //              renderer/renderer-pbr.hpp, base-material.hpp, render-frame.hpp, frame-uniforms.hpp, uniform-override.hpp,
 //              scene-render.hpp; the asset-side material base is polymer_material.
-#define POLYMER_API_VERSION 9
+//          10 = gl-post-chain.hpp (post_chain, post_pass, post_context, display_transform, tonemap_operator); gl_unreal_bloom
+//              is an HDR post_pass without exposure, gamma or tonemap; gl-post-processing.hpp (gl_effect_composer,
+//              gl_post_pass) removed; renderer_settings.display / hdr_passes / display_passes replace .tonemap and render()
+//              presents into out.rect.
+#define POLYMER_API_VERSION 10
 
 #endif // end polymer_api_version_hpp

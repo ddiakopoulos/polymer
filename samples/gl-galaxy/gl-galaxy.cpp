@@ -3,7 +3,6 @@
 #include "polymer-core/lib-polymer.hpp"
 
 #include "polymer-gfx-gl/gl-loaders.hpp"
-#include "polymer-gfx-gl/gl-post-processing.hpp"
 #include "polymer-gfx-gl/post/gl-unreal-bloom.hpp"
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
@@ -55,9 +54,11 @@ struct sample_gl_galaxy final : public polymer_app
 
     galaxy_config config;
 
-    // Post-processing
-    gl_effect_composer composer;
+    // Post-processing: bloom as an HDR pass, then the display transform (ACES Hill, the sample's look)
+    std::unique_ptr<post_chain> post;
     std::shared_ptr<gl_unreal_bloom> bloom_pass;
+    std::vector<std::shared_ptr<post_pass>> hdr_passes;
+    display_transform display;
 
     // Compute shaders
     gl_shader_compute star_init_compute;
@@ -156,12 +157,13 @@ sample_gl_galaxy::sample_gl_galaxy() : polymer_app(1920, 1080, "galaxy-sim", 4)
     cloud_shader = gl_shader(read_file_text(shader_base + "galaxy_cloud_vert.glsl"), read_file_text(shader_base + "galaxy_cloud_frag.glsl"));
     starfield_shader = gl_shader(read_file_text(shader_base + "galaxy_starfield_vert.glsl"),read_file_text(shader_base + "galaxy_starfield_frag.glsl"));
 
-    // Post-processing (bloom + tonemapping)
+    // Post-processing (bloom, then the display transform)
+    post.reset(new post_chain(asset_base));
     bloom_pass = std::make_shared<gl_unreal_bloom>(asset_base);
     bloom_pass->config.threshold = 0.1f;
     bloom_pass->config.strength = 1.5f;
-    bloom_pass->config.tonemap_mode = 3; // ACES (Hill fit)
-    composer.add_pass(bloom_pass);
+    hdr_passes = {bloom_pass};
+    display.op = tonemap_operator::aces_hill;
 
     cloud_texture = load_image(asset_base + "/textures/cloud.png", true);
 
@@ -175,7 +177,6 @@ sample_gl_galaxy::sample_gl_galaxy() : polymer_app(1920, 1080, "galaxy-sim", 4)
     current_width = width;
     current_height = height;
     setup_hdr_framebuffer(width, height);
-    composer.resize(width, height);
 
     // Generate background starfield
     generate_starfield();
@@ -284,7 +285,6 @@ void sample_gl_galaxy::on_window_resize(int2 size)
     hdr_framebuffer = gl_framebuffer();
 
     setup_hdr_framebuffer(size.x, size.y);
-    composer.resize(size.x, size.y);
 }
 
 void sample_gl_galaxy::on_input(const app_input_event & event)
@@ -511,7 +511,8 @@ void sample_gl_galaxy::on_draw()
     glDepthMask(GL_TRUE);
     glDisable(GL_DEPTH_TEST);
 
-    composer.render(hdr_color_texture, width, height);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    post->run(hdr_color_texture, int2(width, height), 0.f, display, hdr_passes, {}, output_target{0, int4(0, 0, width, height)});
 
     imgui->begin_frame();
 
@@ -554,15 +555,15 @@ void sample_gl_galaxy::on_draw()
 
     if (ImGui::CollapsingHeader("Bloom", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        ImGui::Checkbox("Enabled", &bloom_pass->config.bloom_enabled);
+        ImGui::Checkbox("Enabled", &bloom_pass->enabled);
         ImGui::SliderFloat("Threshold", &bloom_pass->config.threshold, 0.0f, 1.0f);
         ImGui::SliderFloat("Knee", &bloom_pass->config.knee, 0.0f, 1.0f);
         ImGui::SliderFloat("Strength", &bloom_pass->config.strength, 0.0f, 3.0f);
         ImGui::SliderFloat("Radius", &bloom_pass->config.radius, 0.0f, 1.0f);
-        ImGui::SliderFloat("Exposure", &bloom_pass->config.exposure, 0.1f, 5.0f);
-        ImGui::SliderFloat("Gamma", &bloom_pass->config.gamma, 1.0f, 3.0f);
-        const char * tonemap_modes[] = {"None", "Filmic", "Hejl", "ACES (Hill)", "ACES (Narkowicz)"};
-        ImGui::Combo("Tonemap", &bloom_pass->config.tonemap_mode, tonemap_modes, IM_ARRAYSIZE(tonemap_modes));
+        ImGui::SliderFloat("Exposure (EV)", &display.exposure_ev, -4.0f, 4.0f);
+        const std::array<const char *, 8> tonemap_names = tonemap_operator_names();
+        int tonemap = static_cast<int>(display.op);
+        if (ImGui::Combo("Tonemap", &tonemap, tonemap_names.data(), static_cast<int>(tonemap_names.size()))) display.op = static_cast<tonemap_operator>(tonemap);
     }
 
     if (ImGui::CollapsingHeader("Galaxy Structure"))
