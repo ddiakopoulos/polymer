@@ -1,4 +1,4 @@
-// The renderer core's frame bindings (renderer-core.hpp): uniform blocks 0-2 and the frame's texture units 16-22.
+// The renderer core's frame bindings (renderer-pbr.hpp): uniform blocks 0-2 and the frame's texture units 16-22.
 // The blocks are std140 and mirrored in C++ by renderer/frame-uniforms.hpp; the renderer gate checks every member's
 // offset and each block's size against it, so change both together. No #version and no macros: the includer sets them.
 

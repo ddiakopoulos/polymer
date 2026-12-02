@@ -24,6 +24,10 @@
 //              set_border_color), gl_shader_compute float3/int2/float4x4 uniforms; gl-render-target.hpp (gl_render_target,
 //              render_view, output_target, draw_fullscreen_triangle); gl-render-state.hpp (raster_state, apply_raster_state,
 //              gl_state_snapshot, capture_gl_state, restore_gl_state). Additive.
-#define POLYMER_API_VERSION 8
+//          9 = renderer core: pbr_renderer::render(frame_input, renderer_settings, output_target), base_material::bind,
+//              gather_frame; old pbr_renderer, render_payload, render_component removed; scene::reset(bool). Headers
+//              renderer/renderer-pbr.hpp, base-material.hpp, render-frame.hpp, frame-uniforms.hpp, uniform-override.hpp,
+//              scene-render.hpp; the asset-side material base is polymer_material.
+#define POLYMER_API_VERSION 9
 
 #endif // end polymer_api_version_hpp

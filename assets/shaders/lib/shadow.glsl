@@ -2,7 +2,7 @@
 // every tap is a hardware 2x2 PCF, CLAMP_TO_BORDER with border depth 1). Include-only: no #version and no uniform
 // block; NUM_CASCADES comes from the includer. Returns 1 = shadowed, 0 = lit.
 
-const int SHADOW_FILTER_HARD = 0;       // renderer-core.hpp shadow_filter::hard; any other value is shadow_filter::pcf3x3
+const int SHADOW_FILTER_HARD = 0;       // renderer-pbr.hpp shadow_filter::hard; any other value is shadow_filter::pcf3x3
 
 // world_position: the receiver, already offset along its normal and the light; view_depth: -z in view space;
 // cascade_split[i]: x = near, y = far (view-space depth); bias moves the receiver's light-space depth towards the light

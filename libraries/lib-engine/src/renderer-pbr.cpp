@@ -1,4 +1,4 @@
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/shadow-cascades.hpp"
 #include "polymer-engine/renderer/dfg-lut.hpp"
 

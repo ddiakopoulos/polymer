@@ -4,7 +4,7 @@
 #define material_editor_hpp
 
 #include "polymer-engine/material.hpp"
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/asset/asset-handle-utils.hpp"
 #include "polymer-engine/scene.hpp"
 #include "polymer-engine/scene-render.hpp"

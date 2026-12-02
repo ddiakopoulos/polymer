@@ -13,7 +13,7 @@
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/renderer/renderer-util.hpp"
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 
 using namespace polymer;
 

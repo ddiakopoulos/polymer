@@ -20,7 +20,7 @@
 #include "polymer-engine/asset/asset-import.hpp"
 #include "polymer-engine/scene.hpp"
 #include "polymer-engine/scene-render.hpp"
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/profiling.hpp"
 #include "polymer-engine/asset/asset-resolver.hpp"

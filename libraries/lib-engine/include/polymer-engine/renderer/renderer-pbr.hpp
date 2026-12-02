@@ -1,7 +1,7 @@
 #pragma once
 
-#ifndef polymer_renderer_core_hpp
-#define polymer_renderer_core_hpp
+#ifndef polymer_renderer_pbr_hpp
+#define polymer_renderer_pbr_hpp
 
 #include "polymer-core/util/simple-timer.hpp"
 
@@ -40,6 +40,10 @@
 //   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
+// - custom_draw is for meshless or full-screen passes only: render() applies its raster and calls draw(ctx) inside the
+//   scene pass, in queue order; it binds its own program and has no PerObject block of its own.
+// - Interim until PC7's display transform: with settings.tonemap enabled, post_tonemap_frag writes frame_outputs.display
+//   (gamma-encoded RGBA32F). render() draws nothing into out.framebuffer; the caller presents display itself.
 
 namespace polymer
 {
@@ -150,4 +154,4 @@ namespace polymer
     };
 }
 
-#endif // end polymer_renderer_core_hpp
+#endif // end polymer_renderer_pbr_hpp

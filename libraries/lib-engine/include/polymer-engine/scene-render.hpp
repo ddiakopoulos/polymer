@@ -8,7 +8,7 @@
 
 #include <vector>
 
-// The ECS adapter: a scene's frame for the renderer core (renderer-core.hpp). Not part of the core.
+// The ECS adapter: a scene's frame for the renderer core (renderer-pbr.hpp). Not part of the core.
 // - Items: every entity with a material_component and a mesh_component, in graph order; world = world pose * local
 //   scale; cast_shadow, receive_shadow and the override table (when non-empty) from the component; sort_key 0.
 //   Each material is synced first (sync_material_raster, material.hpp): its raster and queue follow its properties.

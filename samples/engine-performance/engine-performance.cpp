@@ -5,7 +5,7 @@
 #include "polymer-core/lib-polymer.hpp"
 #include "polymer-engine/lib-engine.hpp"
 #include "polymer-engine/scene-render.hpp"
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
 #include "polymer-app-base/camera-controllers.hpp"

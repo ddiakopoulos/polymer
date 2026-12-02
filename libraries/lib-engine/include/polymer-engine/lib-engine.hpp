@@ -12,7 +12,7 @@
 #include "polymer-engine/ecs/component-pool.hpp"
 #include "polymer-engine/ecs/typeid.hpp"
 
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/renderer/renderer-debug.hpp"
 #include "polymer-engine/renderer/renderer-util.hpp"

@@ -3,7 +3,7 @@
 #ifndef polymer_editor_renderer_gate_hpp
 #define polymer_editor_renderer_gate_hpp
 
-#include "polymer-engine/renderer/renderer-core.hpp"
+#include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/frame-uniforms.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
