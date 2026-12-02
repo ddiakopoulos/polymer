@@ -64,16 +64,6 @@ namespace polymer
         return std::move(result);
     }
 
-    inline bool is_srgb_texture(const std::string & filename)
-    {
-        std::string lower_name = filename;
-        std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
-        return lower_name.find("basecolor") != std::string::npos ||
-               lower_name.find("albedo") != std::string::npos ||
-               lower_name.find("diffuse") != std::string::npos ||
-               lower_name.find("emissive") != std::string::npos;
-    }
-
     // Mipmapped texture from an image file. Rows upload tightly packed (GL_UNPACK_ALIGNMENT 1, restored afterwards).
     // srgb applies to 3- and 4-channel images; 1- and 2-channel images are linear R8 / RG8.
     inline gl_texture_2d load_image_texture(const std::string & path, const bool flip, const bool srgb)

@@ -50,7 +50,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "renderer_common.glsl"
-#include "colorspace_conversions.glsl"
+#include "lib/color.glsl"
 #include "lib/brdf.glsl"
 #include "lib/shadow.glsl"
 
@@ -555,10 +555,11 @@ void main()
     // -------------------------------------------------------------------------
     // ALBEDO/BASE COLOR MAP:
     // Stored in sRGB color space in texture, must convert to linear for lighting.
+    // The texture uploads as stored (UNORM), so this is the only decode.
     // The map value multiplies the base albedo uniform.
     // -------------------------------------------------------------------------
 #ifdef HAS_ALBEDO_MAP
-    albedo *= sRGBToLinear(texture(s_albedo, v_texcoord).rgb, DEFAULT_GAMMA);
+    albedo *= srgb_to_linear(texture(s_albedo, v_texcoord).rgb);
 #endif
 
     // -------------------------------------------------------------------------
@@ -1070,8 +1071,8 @@ void main()
     // -------------------------------------------------------------------------
     #ifdef HAS_EMISSIVE_MAP
         // Sample emissive map and apply strength multiplier
-        // Note: Emissive maps should be authored in linear space or sRGB-decoded
-        Lo_emissive += texture(s_emissive, v_texcoord).rgb * u_emissiveStrength;
+        // Stored in sRGB like the albedo map, and decoded here once
+        Lo_emissive += srgb_to_linear(texture(s_emissive, v_texcoord).rgb) * u_emissiveStrength;
     #endif
 
     // Add base emissive color (can be combined with or used without map)

@@ -1,5 +1,5 @@
 #include "renderer_common.glsl"
-#include "colorspace_conversions.glsl"
+#include "lib/color.glsl"
 #include "lib/shadow.glsl"
 
 in vec3 v_world_position;
@@ -56,7 +56,7 @@ void main()
     N *= face_sign;
 
 #ifdef HAS_DIFFUSE_MAP
-    diffuseColor *= sRGBToLinear(texture(s_diffuse, v_texcoord).rgb, DEFAULT_GAMMA); 
+    diffuseColor *= srgb_to_linear(texture(s_diffuse, v_texcoord).rgb);
 #endif
 
     // View direction

@@ -141,7 +141,7 @@ struct renderer_gate_post_pass : public polymer::post_pass
     }
 };
 
-// The sRGB OETF of lib/tonemap.glsl's linear_to_srgb
+// The sRGB OETF of lib/color.glsl's linear_to_srgb
 inline float renderer_gate_srgb(float c) { return c < 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f; }
 
 // Every texel's rgb within tolerance 8-bit steps of the expected colour (repeated when shorter), alpha 1

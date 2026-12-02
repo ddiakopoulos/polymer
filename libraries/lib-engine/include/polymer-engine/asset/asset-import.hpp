@@ -98,24 +98,10 @@ namespace polymer
             const gltf_texture_info & tex_info = gltf.textures[i];
             std::string tex_handle_name = name_no_ext + "/texture_" + std::to_string(i);
 
+            // As stored (UNORM): polymer_pbr_standard decodes its albedo and emissive maps in the shader, once
             if (!tex_info.uri.empty())
             {
-                std::string lower_uri = tex_info.uri;
-                std::transform(lower_uri.begin(), lower_uri.end(), lower_uri.begin(), ::tolower);
-
-                bool is_srgb = (lower_uri.find("basecolor") != std::string::npos ||
-                                lower_uri.find("albedo") != std::string::npos ||
-                                lower_uri.find("diffuse") != std::string::npos ||
-                                lower_uri.find("emissive") != std::string::npos);
-
-                if (is_srgb)
-                {
-                    create_handle_for_asset(tex_handle_name.c_str(), load_image_srgb(tex_info.uri, false));
-                }
-                else
-                {
-                    create_handle_for_asset(tex_handle_name.c_str(), load_image(tex_info.uri, false));
-                }
+                create_handle_for_asset(tex_handle_name.c_str(), load_image(tex_info.uri, false));
                 texture_handles[i] = tex_handle_name;
             }
         }

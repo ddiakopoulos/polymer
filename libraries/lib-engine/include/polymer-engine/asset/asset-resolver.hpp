@@ -170,16 +170,10 @@ namespace polymer
                     {
                         if (name == filename_no_ext)
                         {
+                            // As stored (UNORM): a material decodes its colour maps in the shader, once
                             if (asset_resolve_cache(name, typeid(gl_texture_2d).name()))
                             {
-                                if (is_srgb_texture(path))
-                                {
-                                    create_handle_for_asset(name.c_str(), load_image_srgb(path, false));
-                                }
-                                else
-                                {
-                                    create_handle_for_asset(name.c_str(), load_image(path, false));
-                                }
+                                create_handle_for_asset(name.c_str(), load_image(path, false));
                             }
                         }
                     }

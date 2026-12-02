@@ -1,5 +1,6 @@
-// The output transform's curves: one operator list for Polymer's tone mapping. tonemap_agx, linear_to_srgb and
-// dither_8bit are plotter-2024 sand_dunes' display code (sand calls tonemap_agx with its grade, vec2(1.22, 1.25)).
+// The output transform's curves: one operator list for Polymer's tone mapping. tonemap_agx, linear_to_srgb (now in
+// lib/color.glsl) and dither_8bit are plotter-2024 sand_dunes' display code (sand calls tonemap_agx with its grade,
+// vec2(1.22, 1.25)).
 //
 // AgX: Troy Sobotka's, in Benjamin Wrensch's minimal form as three.js carries it (MIT, Copyright 2010-2026 three.js
 // authors), with Filament's inset and outset matrices (Apache-2.0); the grade (a power on the encoded value,
@@ -8,6 +9,7 @@
 // Every operator takes color already multiplied by the exposure.
 
 #include "lib/hash.glsl"
+#include "lib/color.glsl"
 
 // Linear sRGB in, linear sRGB out, over a 16.5-stop range around middle grey
 vec3 tonemap_agx(vec3 color, vec2 grade)   // grade = (power, saturation); sand_dunes: (1.22, 1.25)
@@ -38,11 +40,6 @@ vec3 tonemap_agx(vec3 color, vec2 grade)   // grade = (power, saturation); sand_
     color = outset * color;
     color = pow(max(color, vec3(0.0)), vec3(2.2));
     return clamp(rec2020_to_srgb * color, 0.0, 1.0);
-}
-
-vec3 linear_to_srgb(vec3 c)
-{
-    return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
 
 // +-0.5/255 of the pixel's hash on every channel, after the OETF: breaks 8-bit banding; static per pixel
