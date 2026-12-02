@@ -42,6 +42,10 @@
 //          13 = shadow_settings::fit (shadow_fit::cascades, bounds), bounds (aabb_3d) and polygon_offset; fit_shadow_bounds
 //              (shadow-cascades.hpp): one orthographic layer fitted to a caller box; every caster is drawn with cull none
 //              and the polygon offset (it was front-face culled). First clients: plotter geom_tile and curve_relief.
-#define POLYMER_API_VERSION 13
+//          14 = polymer-gfx-gl/gl-heightfield-lighting.hpp (gl_heightfield_lighting: a heightfield's two-limb sun shadow,
+//              sky visibility and direct sun; shaders/heightfield/hf_shadow_comp.glsl, hf_light_comp.glsl) and
+//              shaders/lib/heightfield.glsl (hf_sample_cubic, hf_light_at, hf_sun_share, hf_sky_and_bounce). Additive.
+//              First client: plotter sand_dunes.
+#define POLYMER_API_VERSION 14
 
 #endif // end polymer_api_version_hpp
