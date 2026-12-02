@@ -29,6 +29,7 @@
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 // renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
+// renderer_gate_lib_functions evaluates lib/color.glsl and lib/brdf.glsl (PC5) at known values.
 
 // GL state read inside a material's bind() or a custom draw's callback
 struct renderer_gate_observation
@@ -583,6 +584,77 @@ inline void renderer_gate_debug_draw(gfx_gate_tally & tally, const std::string &
     }
 }
 
+// Within 2e-3 relative, with a floor for values near zero
+inline bool renderer_gate_relative(float got, float expected) { return std::abs(got - expected) <= 2e-3f * std::max(std::abs(expected), 0.01f); }
+
+// lib/color.glsl and lib/brdf.glsl on their own (no renderer_common.glsl: include-only files may not lean on its macros),
+// in a material whose fragment writes function values over the whole 64x48 view, column x % 4 choosing the set; read
+// back from the RGBA16F hdr target (11-bit mantissa) against closed forms
+inline void renderer_gate_lib_functions(gfx_gate_tally & tally, const std::string & asset_dir)
+{
+    try
+    {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+        const int2 size = {64, 48};
+        const std::string shader_dir = asset_dir + "/shaders";
+        const std::string renderer_dir = shader_dir + "/renderer";
+        const std::string vertex = assemble_shader_source({renderer_dir + "/renderer_vert.glsl"}, {renderer_dir}, {}).text;
+        const std::string fragment = "#version 450\n" + read_shader_source_file(shader_dir + "/lib/color.glsl") + read_shader_source_file(shader_dir + "/lib/brdf.glsl") +
+            "out vec4 f_color;\n"
+            "void main()\n"
+            "{\n"
+            "    int k = int(gl_FragCoord.x) % 4;\n"
+            "    if (k == 0) f_color = vec4(srgb_to_linear(vec3(0.5, 0.04, 1.0)), 1.0);\n"
+            "    else if (k == 1) f_color = vec4(linear_to_srgb(srgb_to_linear(vec3(0.2, 0.6, 0.9))), 1.0);\n"
+            "    else if (k == 2) f_color = vec4(distribution_ggx(1.0, 0.5), distribution_ggx(0.8, 0.5), distribution_ggx(0.8, 0.5, vec3(0.0, 0.0, 1.0), vec3(0.6, 0.0, 0.8)), 1.0);\n"
+            "    else f_color = vec4(visibility_smith_ggx_correlated(1.0, 1.0, 0.5), fresnel_schlick(0.04, 1.0, 0.5), visibility_kelemen(0.5), 1.0);\n"
+            "}\n";
+
+        renderer_gate_material values;
+        values.id = "lib-functions";
+        values.program = gl_shader(vertex, fragment);
+
+        polymer::geometry quad_geometry;
+        quad_geometry.vertices = {{-10.f, -10.f, -1.f}, {10.f, -10.f, -1.f}, {10.f, 10.f, -1.f}, {-10.f, 10.f, -1.f}};
+        quad_geometry.faces = {{0, 1, 2}, {0, 2, 3}};
+        gl_mesh quad = polymer::make_mesh_from_geometry(quad_geometry);
+
+        polymer::frame_input frame;
+        frame.view = renderer_gate_view(static_cast<float>(size.x) / static_cast<float>(size.y));
+        frame.lights.shadow_light = -1;
+        frame.items.emplace_back(quad, values);
+
+        polymer::pbr_renderer renderer(asset_dir);
+        polymer::renderer_settings settings;
+        settings.msaa_samples = 1;
+        polymer::output_target out;
+        out.rect = int4(0, 0, size.x, size.y);
+        const std::vector<float> texels = gfx_gate_read_color(renderer.render(frame, settings, out).hdr, size.x * size.y);
+
+        const float4 color = renderer_gate_texel(texels, size, 32, 24);
+        const float4 roundtrip = renderer_gate_texel(texels, size, 33, 24);
+        const float4 ggx = renderer_gate_texel(texels, size, 34, 24);
+        const float4 terms = renderer_gate_texel(texels, size, 35, 24);
+        const float pi = static_cast<float>(POLYMER_PI);
+
+        // ((0.5 + 0.055) / 1.055)^2.4 = 0.21404 (the 2.2 exponent gave 0.2482); 0.04 is on the linear segment, 0.04 / 12.92
+        gfx_gate_check(tally, renderer_gate_relative(color.x, std::pow(0.555f / 1.055f, 2.4f)) && renderer_gate_relative(color.y, 0.04f / 12.92f) && renderer_gate_relative(color.z, 1.f) &&
+                       renderer_gate_relative(roundtrip.x, 0.2f) && renderer_gate_relative(roundtrip.y, 0.6f) && renderer_gate_relative(roundtrip.z, 0.9f),
+                       "lib/color.glsl: srgb_to_linear is the exact sRGB curve (exponent 2.4, linear below 0.04045) and linear_to_srgb inverts it");
+        // alpha 0.5: D(1) = 1 / (pi alpha^2) = 4 / pi; D(0.8) = 0.25 / (pi 0.52^2) in both forms; Smith at NdotV = NdotL = 1 is
+        // 1/4; Schlick at cos 0.5 is 0.04 + 0.96 / 32; Kelemen at LdotH 0.5 is 1
+        const float d_08 = 0.25f / (pi * 0.52f * 0.52f);
+        gfx_gate_check(tally, renderer_gate_relative(ggx.x, 4.f / pi) && renderer_gate_relative(ggx.y, d_08) && renderer_gate_relative(ggx.z, d_08) && renderer_gate_relative(terms.x, 0.25f) && renderer_gate_relative(terms.y, 0.07f) && renderer_gate_relative(terms.z, 1.f),
+                       "lib/brdf.glsl: GGX (both forms), Smith-GGX, Schlick and Kelemen at known values, without renderer_common.glsl");
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("lib functions: ") + e.what());
+    }
+}
+
 inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_dir)
 {
     renderer_gate_draw_order(tally);
@@ -1013,6 +1085,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
     }
 
     renderer_gate_debug_draw(tally, asset_dir);
+    renderer_gate_lib_functions(tally, asset_dir);
 }
 
 // The indices of the items gather_frame made for an entity: its mesh, at world pose * local scale
