@@ -1337,6 +1337,20 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         try { renderer.render(basic, empty_bounds, out); }
         catch (const std::invalid_argument &) { threw = true; }
         gfx_gate_check(tally, threw, "renderer: a bounds shadow fit with the default (empty) box throws");
+
+        polymer::frame_input grazing = basic;
+        grazing.lights.directional[0].direction = normalize(float3(1.f, 2.f, 0.f));
+        polymer::renderer_settings no_extent = empty_bounds;
+        no_extent.shadow.bounds = polymer::aabb_3d(float3(-1.f, -1.f, 0.f), float3(1.f, 1.f, 0.f));
+        bool flat_threw = false;
+        try { renderer.render(grazing, no_extent, out); }
+        catch (const std::invalid_argument &) { flat_threw = true; }
+        grazing.lights.directional[0].direction = float3(0.f, 0.f, 1.f);
+        no_extent.shadow.bounds = polymer::aabb_3d(float3(0.f, 0.f, -1.f), float3(0.f, 0.f, 1.f));
+        bool segment_threw = false;
+        try { renderer.render(grazing, no_extent, out); }
+        catch (const std::invalid_argument &) { segment_threw = true; }
+        gfx_gate_check(tally, flat_threw && segment_threw, "renderer: a bounds shadow fit with no extent across the light throws (a flat box under a light in its plane, a segment along the light)");
     }
     catch (const std::exception & e)
     {

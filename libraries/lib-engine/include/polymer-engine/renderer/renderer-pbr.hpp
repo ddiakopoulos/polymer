@@ -69,7 +69,7 @@ namespace polymer
         uint32_t resolution = 2048;     // texels per side of each layer; 2048: 16 MiB per D32F layer (two cascades: 32 MiB), allocated on the first shadowed frame
         float distance = 100.f;         // cascades: view-space depth where the last cascade ends, clamped to the view's far clip
         float split_lambda = 0.095f;    // cascades
-        aabb_3d bounds;                 // bounds: holds every caster and receiver; min <= max with a non-zero diagonal, or render() throws
+        aabb_3d bounds;                 // bounds: holds every caster and receiver; min <= max with a non-zero extent across the shadow light's direction (not a flat box seen edge-on), or render() throws
         shadow_filter filter = shadow_filter::pcf3x3;
         float2 polygon_offset = {2.5f, 4.f};    // glPolygonOffset(factor, units) on every caster, which culls no face
         float bias = 0.0005f;           // subtracted from the receiver's light-space depth

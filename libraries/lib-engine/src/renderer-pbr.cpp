@@ -129,16 +129,8 @@ namespace polymer
 
         simple_cpu_timer cpu_timer;
         cpu_timer.start();
-        const gl_state_snapshot entry = capture_gl_state();
-        if (!initialized) initialize();
-        gpu_timer->begin(0);
-        glBindSamplers(0, 23, nullptr);
 
-        const bool multisampled = settings.msaa_samples > 1;
-        if (multisampled) msaa.ensure(size, settings.msaa_samples, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
-        else msaa.release();
-        resolve.ensure(size, 1, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
-
+        // Fitted before any GL call: fit_shadow_bounds throws for a box with no extent across the light
         const bool shadowed = settings.shadow.enabled && lights.shadow_light >= 0;
         shadow_cascades cascades;
         if (shadowed)
@@ -151,9 +143,19 @@ namespace polymer
                                                vfov_from_projection(frame.view.projection), light_dir, static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda,
                                                frame_uniforms::num_cascades);
             }
-            ensure_shadow_array(settings.shadow.resolution, static_cast<uint32_t>(cascades.shadow_matrices.size()));
         }
         const uint32_t shadow_layer_count = static_cast<uint32_t>(cascades.shadow_matrices.size());
+
+        const gl_state_snapshot entry = capture_gl_state();
+        if (!initialized) initialize();
+        gpu_timer->begin(0);
+        glBindSamplers(0, 23, nullptr);
+
+        const bool multisampled = settings.msaa_samples > 1;
+        if (multisampled) msaa.ensure(size, settings.msaa_samples, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
+        else msaa.release();
+        resolve.ensure(size, 1, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
+        if (shadowed) ensure_shadow_array(settings.shadow.resolution, shadow_layer_count);
 
         // Unshadowed frames upload shadow_light -1 and zero cascades; a cascade slot past the fit's layers holds no view depth
         frame_uniforms::per_frame frame_block = {};
