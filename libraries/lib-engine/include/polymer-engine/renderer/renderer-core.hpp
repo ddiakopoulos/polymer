@@ -40,118 +40,114 @@
 //   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
-// - polymer::next holds the core's final names until the rename (S15).
 
 namespace polymer
 {
-    namespace next
+    enum class shadow_filter : uint32_t { hard, pcf3x3 };     // lib/shadow.glsl; each tap is a hardware 2x2 PCF
+
+    struct shadow_settings
     {
-        enum class shadow_filter : uint32_t { hard, pcf3x3 };     // lib/shadow.glsl; each tap is a hardware 2x2 PCF
+        bool enabled = false;
+        uint32_t resolution = 2048;
+        float split_lambda = 0.095f;
+        shadow_filter filter = shadow_filter::pcf3x3;
+        float bias = 0.0005f;           // subtracted from the receiver's light-space depth
+    };
 
-        struct shadow_settings
-        {
-            bool enabled = false;
-            uint32_t resolution = 2048;
-            float split_lambda = 0.095f;
-            shadow_filter filter = shadow_filter::pcf3x3;
-            float bias = 0.0005f;           // subtracted from the receiver's light-space depth
-        };
+    // Interim, until PC7's display transform: post_tonemap_frag's operators (0 none, 1 Reinhard, 2 ACES Narkowicz)
+    struct tonemap_pass_settings
+    {
+        bool enabled = true;
+        float exposure = 1.f;
+        float gamma = 2.2f;
+        int32_t mode = 2;
+    };
 
-        // Interim, until PC7's display transform: post_tonemap_frag's operators (0 none, 1 Reinhard, 2 ACES Narkowicz)
-        struct tonemap_pass_settings
-        {
-            bool enabled = true;
-            float exposure = 1.f;
-            float gamma = 2.2f;
-            int32_t mode = 2;
-        };
+    struct renderer_settings
+    {
+        uint32_t msaa_samples = 4;
+        uint32_t supersample = 1;
+        shadow_settings shadow;
+        tonemap_pass_settings tonemap;
+    };
 
-        struct renderer_settings
-        {
-            uint32_t msaa_samples = 4;
-            uint32_t supersample = 1;
-            shadow_settings shadow;
-            tonemap_pass_settings tonemap;
-        };
+    struct frame_outputs
+    {
+        GLuint hdr = 0;                 // RGBA16F
+        GLuint depth = 0;               // D32F
+        GLuint display = 0;             // the interim RGBA32F post texture, gamma-encoded; 0 with the tonemap pass off
+        int2 render_size = {0, 0};
+        float gpu_ms = 0.f;             // 0 until the first timestamp result arrives
+        float cpu_ms = 0.f;
+    };
 
-        struct frame_outputs
-        {
-            GLuint hdr = 0;                 // RGBA16F
-            GLuint depth = 0;               // D32F
-            GLuint display = 0;             // the interim RGBA32F post texture, gamma-encoded; 0 with the tonemap pass off
-            int2 render_size = {0, 0};
-            float gpu_ms = 0.f;             // 0 until the first timestamp result arrives
-            float cpu_ms = 0.f;
-        };
+    struct draw_record
+    {
+        render_queue queue = render_queue::opaque;
+        int32_t sort_key = 0;
+        uint32_t index = 0;             // into frame.items, or frame.custom when custom
+        bool custom = false;
+    };
 
-        struct draw_record
+    // Stable order on (queue, sort_key): items before custom draws on ties, then submission order
+    inline std::vector<draw_record> make_draw_order(const frame_input & frame)
+    {
+        std::vector<draw_record> order;
+        order.reserve(frame.items.size() + frame.custom.size());
+        for (size_t i = 0; i < frame.items.size(); ++i)
         {
-            render_queue queue = render_queue::opaque;
-            int32_t sort_key = 0;
-            uint32_t index = 0;             // into frame.items, or frame.custom when custom
-            bool custom = false;
-        };
-
-        // Stable order on (queue, sort_key): items before custom draws on ties, then submission order
-        inline std::vector<draw_record> make_draw_order(const frame_input & frame)
-        {
-            std::vector<draw_record> order;
-            order.reserve(frame.items.size() + frame.custom.size());
-            for (size_t i = 0; i < frame.items.size(); ++i)
-            {
-                order.push_back({frame.items[i].material.get().queue, frame.items[i].sort_key, static_cast<uint32_t>(i), false});
-            }
-            for (size_t i = 0; i < frame.custom.size(); ++i)
-            {
-                order.push_back({frame.custom[i].queue, frame.custom[i].sort_key, static_cast<uint32_t>(i), true});
-            }
-            std::stable_sort(order.begin(), order.end(), [](const draw_record & a, const draw_record & b)
-            {
-                if (a.queue != b.queue) return a.queue < b.queue;
-                return a.sort_key < b.sort_key;
-            });
-            return order;
+            order.push_back({frame.items[i].material.get().queue, frame.items[i].sort_key, static_cast<uint32_t>(i), false});
         }
-
-        class pbr_renderer
+        for (size_t i = 0; i < frame.custom.size(); ++i)
         {
-            std::string asset_dir;
-
-            // Invariant: initialized <=> the programs, LUT, dummies, samplers and UBOs below exist
-            bool initialized = false;
-            gl_shader shadow_program;
-            gl_shader tonemap_program;
-            gl_mesh post_quad;              // interim, for parity: PC7 replaces it with draw_fullscreen_triangle
-            gl_texture_2d dfg_lut;
-            gl_texture_2d_array dummy_shadow;
-            gl_texture_cube dummy_cube;
-            gl_texture_2d dummy_color;
-            gl_texture_2d dummy_depth;
-            gl_sampler shadow_compare_sampler;  // unit 16
-            gl_sampler shadow_depth_sampler;    // unit 17
-            gl_buffer frame_ubo;            // frame_uniforms::per_frame, per_view and per_object
-            gl_buffer view_ubo;
-            gl_buffer object_ubo;
-            std::unique_ptr<gl_gpu_timestamps> gpu_timer;
-
-            gl_render_target msaa;
-            gl_render_target resolve;
-            gl_render_target post;
-            gl_render_target scene_copy;
-            gl_texture_2d_array shadow_array;
-            gl_framebuffer shadow_framebuffer;
-
-            void initialize();
-            void ensure_shadow_array(uint32_t resolution);
-
-        public:
-
-            explicit pbr_renderer(const std::string & polymer_asset_dir);   // makes no GL calls
-            frame_outputs render(const frame_input & frame, const renderer_settings & settings, const output_target & out);
-            int2 render_size(const renderer_settings & settings, const output_target & out) const;   // int2(out.rect.z, out.rect.w) * supersample
-            void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies, samplers and UBOs stay
-        };
+            order.push_back({frame.custom[i].queue, frame.custom[i].sort_key, static_cast<uint32_t>(i), true});
+        }
+        std::stable_sort(order.begin(), order.end(), [](const draw_record & a, const draw_record & b)
+        {
+            if (a.queue != b.queue) return a.queue < b.queue;
+            return a.sort_key < b.sort_key;
+        });
+        return order;
     }
+
+    class pbr_renderer
+    {
+        std::string asset_dir;
+
+        // Invariant: initialized <=> the programs, LUT, dummies, samplers and UBOs below exist
+        bool initialized = false;
+        gl_shader shadow_program;
+        gl_shader tonemap_program;
+        gl_mesh post_quad;              // interim, for parity: PC7 replaces it with draw_fullscreen_triangle
+        gl_texture_2d dfg_lut;
+        gl_texture_2d_array dummy_shadow;
+        gl_texture_cube dummy_cube;
+        gl_texture_2d dummy_color;
+        gl_texture_2d dummy_depth;
+        gl_sampler shadow_compare_sampler;  // unit 16
+        gl_sampler shadow_depth_sampler;    // unit 17
+        gl_buffer frame_ubo;            // frame_uniforms::per_frame, per_view and per_object
+        gl_buffer view_ubo;
+        gl_buffer object_ubo;
+        std::unique_ptr<gl_gpu_timestamps> gpu_timer;
+
+        gl_render_target msaa;
+        gl_render_target resolve;
+        gl_render_target post;
+        gl_render_target scene_copy;
+        gl_texture_2d_array shadow_array;
+        gl_framebuffer shadow_framebuffer;
+
+        void initialize();
+        void ensure_shadow_array(uint32_t resolution);
+
+    public:
+
+        explicit pbr_renderer(const std::string & polymer_asset_dir);   // makes no GL calls
+        frame_outputs render(const frame_input & frame, const renderer_settings & settings, const output_target & out);
+        int2 render_size(const renderer_settings & settings, const output_target & out) const;   // int2(out.rect.z, out.rect.w) * supersample
+        void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies, samplers and UBOs stay
+    };
 }
 
 #endif // end polymer_renderer_core_hpp

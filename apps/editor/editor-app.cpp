@@ -64,7 +64,7 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
     fullscreen_surface.reset(new simple_texture_view());
 
     // The old pbr_renderer defaults: cascaded shadows at 4096, the tonemap pass on (exposure 1, gamma 2.2, ACES)
-    renderer.reset(new next::pbr_renderer(asset_base));
+    renderer.reset(new pbr_renderer(asset_base));
     render_settings.shadow.enabled = true;
     render_settings.shadow.resolution = 4096;
 
@@ -403,11 +403,11 @@ void scene_editor_app::on_draw()
     const float4x4 viewMatrix = cam.get_view_matrix();
     const float4x4 viewProjectionMatrix = (projectionMatrix * viewMatrix);
 
-    next::frame_outputs outputs;
+    frame_outputs outputs;
     if (width > 0 && height > 0)   // a minimized window is 0x0, and render() throws on an empty size
     {
         editorProfiler.begin("gather-scene");
-        next::frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
+        frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
         frame.time = static_cast<float>(frame_time_s);
         editorProfiler.end("gather-scene");
 
@@ -740,7 +740,7 @@ void scene_editor_app::on_draw()
                     combo_uint("Resolution", render_settings.shadow.resolution, {1024, 2048, 4096});
                     ImGui::SliderFloat("Cascade Split", &render_settings.shadow.split_lambda, 0.05f, 1.0f);
                     int filter = static_cast<int>(render_settings.shadow.filter);
-                    if (gui::Combo("Filter", &filter, {"Hard", "PCF 3x3"})) render_settings.shadow.filter = static_cast<next::shadow_filter>(filter);
+                    if (gui::Combo("Filter", &filter, {"Hard", "PCF 3x3"})) render_settings.shadow.filter = static_cast<shadow_filter>(filter);
                     ImGui::SliderFloat("Bias", &render_settings.shadow.bias, 0.f, 0.005f, "%.5f");
                     ImGui::TreePop();
                 }

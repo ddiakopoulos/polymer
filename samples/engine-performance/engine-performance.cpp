@@ -48,8 +48,8 @@ struct sample_engine_performance final : public polymer_app
 
     std::vector<entity> new_entities;
     scene scene;
-    next::pbr_renderer renderer{"../../assets"};
-    next::renderer_settings settings;   // defaults: shadows off
+    pbr_renderer renderer{"../../assets"};
+    renderer_settings settings;   // defaults: shadows off
     double elapsed_s = 0.0;
 
     sample_engine_performance();
@@ -196,9 +196,9 @@ void sample_engine_performance::on_draw()
     ImGui::Text("Frustum Cull Took %f ms", (float)t.elapsed_ms());
     ImGui::Text("Visible Entities %i", visible_entity_list.size());
 
-    next::frame_input frame = gather_frame(scene, render_view_from_pose(cam.pose, projectionMatrix), visible_entity_list);
+    frame_input frame = gather_frame(scene, render_view_from_pose(cam.pose, projectionMatrix), visible_entity_list);
     frame.time = static_cast<float>(elapsed_s);
-    const next::frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
+    const frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
 
     /*
     if (show_debug_view)

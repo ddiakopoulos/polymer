@@ -31,7 +31,7 @@ namespace polymer
     //   polymer_material   //
     //////////////////////////
     
-    struct polymer_material : public next::base_material
+    struct polymer_material : public base_material
     {
         polymer::property<float> opacity{ 1.f };
         polymer::property<bool> double_sided{ true };
@@ -58,7 +58,7 @@ namespace polymer
     struct polymer_default_material final : public polymer_material
     {
         polymer_default_material();
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
     };
     POLYMER_SETUP_TYPEID(polymer_default_material);
@@ -74,7 +74,7 @@ namespace polymer
     struct polymer_procedural_material final : public polymer_material
     {
         polymer_procedural_material();
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
         std::function<void()> update_uniform_func;
     };
@@ -92,7 +92,7 @@ namespace polymer
     {
         float4 color{ 1, 1, 1, 1}; // opacity is actually taken from polymer_material
         polymer_wireframe_material();
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
     };
     POLYMER_SETUP_TYPEID(polymer_wireframe_material);
@@ -110,7 +110,7 @@ namespace polymer
     public:
 
         polymer_blinn_phong_standard();
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
 
         float2 texcoordScale{ 1.f, 1.f };
@@ -170,7 +170,7 @@ namespace polymer
 
         polymer_pbr_standard();
 
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
 
         std::unordered_map<std::string, uniform_variant_t> uniform_table
@@ -254,7 +254,7 @@ namespace polymer
 
         polymer_pbr_bubble();
 
-        virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
+        virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
 
         std::unordered_map<std::string, uniform_variant_t> uniform_table
@@ -323,9 +323,9 @@ namespace polymer
     //////////////////////////////
 
     // The scene's sky and IBL backdrop as background-queue draw items (scene_background, filled by gather_frame). Not
-    // library materials: they derive from next::base_material only. Raster: cull none, no depth test or write, opaque.
+    // library materials: they derive from base_material only. Raster: cull none, no depth test or write, opaque.
 
-    class hosek_sky_material final : public next::base_material
+    class hosek_sky_material final : public base_material
     {
         shader_handle program{"sky-hosek"};
 
@@ -334,17 +334,17 @@ namespace polymer
         ::detail::HosekSkyRadianceData data;
         float3 sun_direction = {0.f, 1.f, 0.f};
         hosek_sky_material();
-        gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override;
+        gl_shader & bind(const draw_item & item, const draw_context & ctx) override;
     };
 
-    class ibl_background_material final : public next::base_material
+    class ibl_background_material final : public base_material
     {
         shader_handle program{"cubemap"};
 
     public:
 
         ibl_background_material();
-        gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override;   // samples the frame's radiance on unit 19
+        gl_shader & bind(const draw_item & item, const draw_context & ctx) override;   // samples the frame's radiance on unit 19
     };
 
     template<class F> void visit_subclasses(polymer_material * p, F f)

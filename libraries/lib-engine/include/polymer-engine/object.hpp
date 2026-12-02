@@ -183,7 +183,7 @@ namespace polymer
     struct point_light_component : public base_component
     {
         bool enabled{ true };
-        next::point_light data;
+        point_light data;
         point_light_component() {};
         virtual ~point_light_component() {};
     };
@@ -215,7 +215,7 @@ namespace polymer
     struct directional_light_component : public base_component
     {
         bool enabled = true;
-        next::directional_light data;
+        directional_light data;
         directional_light_component() {};
         virtual ~directional_light_component() {};
     };

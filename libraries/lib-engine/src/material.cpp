@@ -7,9 +7,9 @@
 using namespace polymer;
 
 // The sky and IBL backdrop draw behind everything, as the old renderer's skybox pass did
-inline void set_background_raster(next::base_material & material)
+inline void set_background_raster(base_material & material)
 {
-    material.queue = next::render_queue::background;
+    material.queue = render_queue::background;
     material.raster.cull = cull_mode::none;
     material.raster.depth_test = false;
     material.raster.depth_write = false;
@@ -31,7 +31,7 @@ namespace polymer
     void sync_material_raster(polymer_material & m)
     {
         m.raster = raster_from_material_properties(m.double_sided.value(), m.depth_read.value(), m.depth_write.value(), m.blend_mode.value());
-        m.queue = (m.raster.blend == polymer::blend_mode::alpha) ? next::render_queue::translucent : next::render_queue::opaque;
+        m.queue = (m.raster.blend == polymer::blend_mode::alpha) ? render_queue::translucent : render_queue::opaque;
     }
 }
 
@@ -44,7 +44,7 @@ polymer_default_material::polymer_default_material()
     shader = shader_handle("default-shader");
 }
 
-gl_shader & polymer_default_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_default_material::bind(const draw_item & item, const draw_context & ctx)
 {
     resolve_variants();
     return compiled_shader->shader;
@@ -66,7 +66,7 @@ void polymer_default_material::resolve_variants()
 polymer_procedural_material::polymer_procedural_material() {}
 
 // resolve_variants() runs before update_uniform_func: callbacks dereference compiled_shader (engine-procedural-material).
-gl_shader & polymer_procedural_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_procedural_material::bind(const draw_item & item, const draw_context & ctx)
 {
     if (!shader.assigned()) throw std::runtime_error("polymer_procedural_material::bind: no shader assigned (shader handle '" + shader.name + "')");
     resolve_variants();
@@ -96,7 +96,7 @@ polymer_wireframe_material::polymer_wireframe_material()
     blend_mode.set("alpha");
 }
 
-gl_shader & polymer_wireframe_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_wireframe_material::bind(const draw_item & item, const draw_context & ctx)
 {
     resolve_variants();
     gl_shader & program = compiled_shader->shader;
@@ -123,7 +123,7 @@ polymer_blinn_phong_standard::polymer_blinn_phong_standard()
 }
 
 // No uniform overrides: the old update_uniforms never applied them either.
-gl_shader & polymer_blinn_phong_standard::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_blinn_phong_standard::bind(const draw_item & item, const draw_context & ctx)
 {
     resolve_variants();
     gl_shader & program = compiled_shader->shader;
@@ -173,7 +173,7 @@ polymer_pbr_standard::polymer_pbr_standard()
     shader = shader_handle("pbr-forward-lighting");
 }
 
-gl_shader & polymer_pbr_standard::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_pbr_standard::bind(const draw_item & item, const draw_context & ctx)
 {
     resolve_variants();
     gl_shader & program = compiled_shader->shader;
@@ -235,7 +235,7 @@ polymer_pbr_bubble::polymer_pbr_bubble()
     reads_scene_color = true;
 }
 
-gl_shader & polymer_pbr_bubble::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & polymer_pbr_bubble::bind(const draw_item & item, const draw_context & ctx)
 {
     resolve_variants();
     gl_shader & program = compiled_shader->shader;
@@ -283,7 +283,7 @@ hosek_sky_material::hosek_sky_material()
     set_background_raster(*this);
 }
 
-gl_shader & hosek_sky_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & hosek_sky_material::bind(const draw_item & item, const draw_context & ctx)
 {
     gl_shader & shader = program.get()->get();
     shader.uniform("A", data.A);
@@ -305,7 +305,7 @@ ibl_background_material::ibl_background_material()
     set_background_raster(*this);
 }
 
-gl_shader & ibl_background_material::bind(const next::draw_item & item, const next::draw_context & ctx)
+gl_shader & ibl_background_material::bind(const draw_item & item, const draw_context & ctx)
 {
     return program.get()->get();
 }

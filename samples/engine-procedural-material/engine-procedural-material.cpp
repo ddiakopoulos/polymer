@@ -26,8 +26,8 @@ struct sample_engine_procedural_material final : public polymer_app
     std::unique_ptr<simple_texture_view> fullscreen_surface;
 
     scene the_scene;
-    next::pbr_renderer renderer{"../../assets"};
-    next::renderer_settings settings;
+    pbr_renderer renderer{"../../assets"};
+    renderer_settings settings;
     double elapsed_s = 0.0;
 
     sample_engine_procedural_material();
@@ -129,9 +129,9 @@ void sample_engine_procedural_material::on_draw()
     if (width <= 0 || height <= 0) return;
 
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
-    next::frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
+    frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
     frame.time = static_cast<float>(elapsed_s);
-    const next::frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
+    const frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
 
     glUseProgram(0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -7,7 +7,7 @@
 using namespace polymer;
 
 // One item per entity with a material and a mesh, with the editor's world formula
-inline void gather_item(next::frame_input & frame, base_object & obj)
+inline void gather_item(frame_input & frame, base_object & obj)
 {
     material_component * material_c = obj.get_component<material_component>();
     mesh_component * mesh_c = obj.get_component<mesh_component>();
@@ -18,7 +18,7 @@ inline void gather_item(next::frame_input & frame, base_object & obj)
     sync_material_raster(*material);
 
     const transform_component * xform = obj.get_component<transform_component>();
-    next::draw_item item(mesh_c->mesh.get(), *material);
+    draw_item item(mesh_c->mesh.get(), *material);
     item.world = xform->get_world_transform().matrix() * make_scaling_matrix(xform->local_scale);
     item.cast_shadow = material_c->cast_shadow;
     item.receive_shadow = material_c->receive_shadow;
@@ -28,7 +28,7 @@ inline void gather_item(next::frame_input & frame, base_object & obj)
 
 // Lights, sky and IBL from the whole scene. The last sky and the last IBL in graph order win, as in the old payloads.
 // The sun linked to the sky comes first (with the shadow), then the other enabled directional lights in graph order.
-inline void gather_environment(next::frame_input & frame, scene & s, const render_view & view)
+inline void gather_environment(frame_input & frame, scene & s, const render_view & view)
 {
     procedural_skybox_component * sky = nullptr;
     ibl_component * ibl = nullptr;
@@ -40,7 +40,7 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
 
         const point_light_component * point = obj.get_component<point_light_component>();
         if (!point || !point->enabled) continue;
-        next::point_light light;
+        point_light light;
         light.position = point->data.position;
         light.color = point->data.color;
         light.radius = point->data.radius;
@@ -56,7 +56,7 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
         linked_sun = sun_obj ? sun_obj->get_component<directional_light_component>() : nullptr;
         if (linked_sun && linked_sun->enabled)
         {
-            next::directional_light light;
+            directional_light light;
             light.direction = sky->sky.get_sun_direction();
             light.color = linked_sun->data.color;
             light.intensity = linked_sun->data.intensity;
@@ -66,7 +66,7 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
 
         s.background.sky.data = sky->sky.radiance_data();
         s.background.sky.sun_direction = sky->sky.get_sun_direction();
-        next::draw_item item(sky->sky.mesh(), s.background.sky);
+        draw_item item(sky->sky.mesh(), s.background.sky);
         item.world = make_translation_matrix(view.eye) * make_scaling_matrix(static_cast<float>(view.far_clip * 0.99));   // the largest unclipped sphere
         frame.items.push_back(item);
     }
@@ -85,7 +85,7 @@ inline void gather_environment(next::frame_input & frame, scene & s, const rende
         if (ibl->force_draw)
         {
             if (!s.background.ibl_cube.has_data()) s.background.ibl_cube = make_cube_mesh();
-            next::draw_item item(s.background.ibl_cube, s.background.ibl);
+            draw_item item(s.background.ibl_cube, s.background.ibl);
             item.sort_key = 1;
             frame.items.push_back(item);
         }
@@ -104,9 +104,9 @@ namespace polymer
         return view;
     }
 
-    next::ibl_probe make_ibl_probe(ibl_component & ibl)
+    ibl_probe make_ibl_probe(ibl_component & ibl)
     {
-        next::ibl_probe probe;
+        ibl_probe probe;
         probe.irradiance = ibl.ibl_irradianceCubemap.get().id();
         probe.radiance = ibl.ibl_radianceCubemap.get().id();
         GLint levels = 0;
@@ -115,18 +115,18 @@ namespace polymer
         return probe;
     }
 
-    next::frame_input gather_frame(scene & s, const render_view & view)
+    frame_input gather_frame(scene & s, const render_view & view)
     {
-        next::frame_input frame;
+        frame_input frame;
         frame.view = view;
         gather_environment(frame, s, view);
         for (std::pair<const entity, base_object> & node : s.get_graph().graph_objects) gather_item(frame, node.second);
         return frame;
     }
 
-    next::frame_input gather_frame(scene & s, const render_view & view, const std::vector<entity> & visible)
+    frame_input gather_frame(scene & s, const render_view & view, const std::vector<entity> & visible)
     {
-        next::frame_input frame;
+        frame_input frame;
         frame.view = view;
         gather_environment(frame, s, view);
         for (const entity & e : visible)

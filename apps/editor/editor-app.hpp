@@ -62,8 +62,8 @@ struct scene_editor_app final : public polymer_app
     std::unique_ptr<simple_texture_view> fullscreen_surface;
     std::shared_ptr<gizmo_controller> gizmo;
 
-    std::unique_ptr<next::pbr_renderer> renderer;
-    next::renderer_settings render_settings;
+    std::unique_ptr<pbr_renderer> renderer;
+    renderer_settings render_settings;
     double frame_time_s = 0.0;
     scene the_scene;
 

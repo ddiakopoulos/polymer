@@ -23,9 +23,9 @@
 namespace polymer
 {
     render_view render_view_from_pose(const transform & pose, const float4x4 & projection);   // view_data's arithmetic
-    next::ibl_probe make_ibl_probe(ibl_component & ibl);
-    next::frame_input gather_frame(scene & s, const render_view & view);
-    next::frame_input gather_frame(scene & s, const render_view & view, const std::vector<entity> & visible);   // items from `visible` only
+    ibl_probe make_ibl_probe(ibl_component & ibl);
+    frame_input gather_frame(scene & s, const render_view & view);
+    frame_input gather_frame(scene & s, const render_view & view, const std::vector<entity> & visible);   // items from `visible` only
 }
 
 #endif // end polymer_scene_render_hpp

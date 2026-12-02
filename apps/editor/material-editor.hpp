@@ -50,8 +50,8 @@ struct material_editor_window final : public glfw_window
     std::unique_ptr<gui::imgui_instance> auxImgui;
     std::unique_ptr<arcball_controller> arcball;
 
-    std::unique_ptr<next::pbr_renderer> preview_renderer;
-    next::renderer_settings preview_settings;
+    std::unique_ptr<pbr_renderer> preview_renderer;
+    renderer_settings preview_settings;
     std::unique_ptr<material_component> material_comp;
     std::unique_ptr<mesh_component> mesh_comp;
     std::unique_ptr<ibl_component> ibl_cubemap;
@@ -88,7 +88,7 @@ struct material_editor_window final : public glfw_window
 
         fullscreen_surface.reset(new simple_texture_view());
 
-        preview_renderer.reset(new next::pbr_renderer(global_asset_dir::get()->get_asset_dir()));
+        preview_renderer.reset(new pbr_renderer(global_asset_dir::get()->get_asset_dir()));
         preview_settings.msaa_samples = static_cast<uint32_t>(samples);
         preview_settings.tonemap.enabled = false;
 
@@ -226,25 +226,25 @@ struct material_editor_window final : public glfw_window
 
             // A valid asset selection means the preview mesh would have a valid material. A minimized window is 0x0,
             // and render() throws on an empty size.
-            next::frame_outputs outputs;
+            frame_outputs outputs;
             if (assetSelection >= 0 && width > 0 && height > 0)
             {
                 const std::shared_ptr<polymer_material> & material = material_comp->material.get();
                 if (!material) throw std::runtime_error("[material-editor] material was not assigned - " + material_comp->material.name);
                 sync_material_raster(*material);
 
-                next::frame_input frame;
+                frame_input frame;
                 frame.view = render_view_from_pose(previewCam.pose, previewCam.get_projection_matrix(width / float(previewHeight)));
                 frame.clear_color = float4(0.25f, 0.25f, 0.25f, 1.f);
                 frame.time = time;
                 frame.ibl = make_ibl_probe(*ibl_cubemap);
 
-                next::draw_item sphere(mesh_comp->mesh.get(), *material);
+                draw_item sphere(mesh_comp->mesh.get(), *material);
                 sphere.world = preview_pose.matrix();
                 frame.items.push_back(sphere);
 
                 // A sun so PBR materials are visible, without a shadow
-                next::directional_light sun;
+                directional_light sun;
                 sun.direction = normalize(float3(1.f, 1.f, 1.f)); // Light coming from upper-right-front
                 sun.color = float3(1.f, 1.f, 1.f);
                 sun.intensity = 2.f;
