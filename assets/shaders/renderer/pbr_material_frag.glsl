@@ -331,7 +331,8 @@ float compute_specular_occlusion(float NdotV, float ao, float roughness)
 //
 //    Formula: σ² = max(|dN/dx|², |dN/dy|²)
 //
-// We combine both methods for robust anti-aliasing.
+// The screen-space method runs on every surface; Toksvig adds to it where a
+// normal map is bound.
 //
 // Reference: Toksvig, "Mipmapping Normal Maps" (2004)
 // Reference: Kaplanyan, "Next Generation Post Processing in Call of Duty" (2014)
@@ -381,18 +382,6 @@ float compute_screen_space_roughness(float roughness, vec3 world_normal, float s
     float adjusted_alpha = sqrt(alpha * alpha + variance);
 
     return sqrt(adjusted_alpha);
-}
-
-// Combined geometric AA: applies both Toksvig and screen-space methods
-float compute_geometric_aa_roughness(float roughness, vec3 normal_sample_raw, vec3 world_normal, float toksvig_strength, float screenspace_strength)
-{
-    // Apply Toksvig (mipmap-based) - effective when normal maps have proper mipmaps
-    float r = compute_toksvig_roughness(roughness, normal_sample_raw, toksvig_strength);
-
-    // Apply screen-space derivatives - catches remaining aliasing
-    r = compute_screen_space_roughness(r, world_normal, screenspace_strength);
-
-    return r;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -567,29 +556,31 @@ void main()
     // -------------------------------------------------------------------------
     // Two complementary methods are used to reduce specular aliasing:
     //
-    // 1. TOKSVIG METHOD (mipmap-based):
+    // 1. TOKSVIG METHOD (mipmap-based, with a normal map only):
     //    Uses the length of the raw (non-normalized) normal sample to estimate
     //    variance from mipmap filtering. Shorter normals = more variance = higher
     //    roughness. Requires proper mipmap generation that averages normals
     //    without renormalizing.
     //
-    // 2. SCREEN-SPACE DERIVATIVES (Kaplanyan method):
+    // 2. SCREEN-SPACE DERIVATIVES (Kaplanyan method, every surface):
     //    Uses dFdx/dFdy to measure how quickly the normal changes per pixel.
     //    High derivatives indicate high-frequency detail that should be blurred.
-    //    This method works regardless of mipmap quality.
+    //    This method works regardless of mipmap quality, and on curved geometry
+    //    without a normal map.
     //
     // Strength parameters control how aggressively each method adjusts roughness:
     //   - toksvig_strength (0.75): Multiplier for mipmap-based variance
-    //   - screenspace_strength (2.0): Multiplier for derivative-based variance
+    //   - screenspace_strength (3.0): Multiplier for derivative-based variance
     //
     // Reference: Toksvig, "Mipmapping Normal Maps" (2004)
     // Reference: Kaplanyan, "Next Generation Post Processing in Call of Duty" (2014)
     // -------------------------------------------------------------------------
 #ifdef HAS_NORMAL_MAP
-    roughness = compute_geometric_aa_roughness(roughness, nSampleRaw, N, 0.75, 3.0);
-    // Re-clamp after adjustment to maintain valid range
-    roughness = clamp(roughness, 0.089, 1.0);
+    roughness = compute_toksvig_roughness(roughness, nSampleRaw, 0.75);
 #endif
+    roughness = compute_screen_space_roughness(roughness, N, 3.0);
+    // Re-clamp after adjustment (and after a roughness map) to maintain valid range
+    roughness = clamp(roughness, 0.089, 1.0);
 
     // Ensure metallic stays in valid range after texture modulation
     metallic = clamp(metallic, 0.0, 1.0);
