@@ -716,6 +716,34 @@ void main()
     vec3 specularEnvironmentR90 = vec3(1.0, 1.0, 1.0) * reflectance90;  // F90
 
     // =========================================================================
+    // SECTION 6b: DFG LUT AND MULTISCATTER ENERGY COMPENSATION
+    // =========================================================================
+    //
+    // The DFG LUT (dfg-lut.hpp) encodes the pre-integrated BRDF response:
+    //   dfg.x = ∫ (1 - Fc) × V × (VdotH/NdotH) × NdotL ... (scales F0)
+    //   dfg.y = ∫ Fc × V × (VdotH/NdotH) × NdotL ...       (scales F90)
+    //
+    // LUT coordinates:
+    //   x = NdotV (view angle)
+    //   y = roughness (perceptual)
+    //
+    // The single-scattering BRDF loses energy at high roughness because it
+    // doesn't account for light bouncing multiple times between microfacets.
+    // This causes rough metals to appear too dark.
+    //
+    // The single-scattering directional albedo at F0 = 1 is dfg.x + dfg.y, so
+    // the Kulla-Conty compensation is:
+    //   energyCompensation = 1 + F0 × (1 / (dfg.x + dfg.y) - 1)
+    //
+    // It scales every specular lobe of the base layer, direct and IBL.
+    //
+    // Reference: Kulla & Conty, "Revisiting Physically Based Shading at Imageworks"
+    // Reference: Filament docs, "Energy loss in specular reflectance" section
+    // -------------------------------------------------------------------------
+    vec2 dfg = texture(s_dfg_lut, vec2(NdotV, roughness)).rg;
+    vec3 energyCompensation = 1.0 + specularColor * (1.0 / (dfg.x + dfg.y) - 1.0);
+
+    // =========================================================================
     // SECTION 7: LIGHTING ACCUMULATION SETUP
     // =========================================================================
     //
@@ -914,6 +942,9 @@ void main()
         Lo_direct_specular += lightContrib * specContrib;
     }
 
+    // Multiscatter energy compensation of the direct specular (section 6b)
+    Lo_direct_specular *= energyCompensation;
+
     // =========================================================================
     // SECTION 10: IMAGE-BASED LIGHTING (IBL)
     // =========================================================================
@@ -994,49 +1025,13 @@ void main()
         vec3 radiance = textureLod(sc_radiance, R, mipLevel).rgb * u_ambientStrength;
 
         // ---------------------------------------------------------------------
-        // DFG LUT LOOKUP (Split-Sum BRDF Pre-Integration)
+        // SPLIT-SUM SPECULAR (dfg from section 6b)
         // ---------------------------------------------------------------------
-        // The DFG LUT encodes the pre-integrated BRDF response:
-        //   dfg.x = ∫ (1 - Fc) × V × (VdotH/NdotH) × NdotL ... (scales F0)
-        //   dfg.y = ∫ Fc × V × (VdotH/NdotH) × NdotL ...       (scales F90)
-        //
-        // LUT coordinates:
-        //   x = NdotV (view angle)
-        //   y = roughness (perceptual)
-        //
         // The final specular color is: F0 × dfg.x + F90 × dfg.y
         // Since F90 ≈ 1.0 for most materials, this simplifies to:
         //   specularColor × dfg.x + dfg.y
         // ---------------------------------------------------------------------
-        vec2 dfg = texture(s_dfg_lut, vec2(NdotV, roughness)).rg;
         vec3 specularDFG = specularColor * dfg.x + vec3(dfg.y);
-
-        // ---------------------------------------------------------------------
-        // MULTISCATTER ENERGY COMPENSATION
-        // ---------------------------------------------------------------------
-        // The single-scattering BRDF loses energy at high roughness because it
-        // doesn't account for light bouncing multiple times between microfacets.
-        // This causes rough metals to appear too dark.
-        //
-        // Kulla-Conty energy compensation formula:
-        //   energyCompensation = 1 + F0 × (1/dfg.y - 1)
-        //
-        // Where dfg.y represents the directional albedo (r in the equations).
-        //
-        // IMPROVED CLAMPING
-        // Instead of clamping dfg.y to 0.1, we use a smoother approach that
-        // prevents the abrupt cutoff while still avoiding divide-by-zero:
-        //   energyBias = dfg.y + (1 - dfg.y)³
-        // This keeps values close to their original when dfg.y is reasonable,
-        // but provides a smooth floor when dfg.y approaches zero.
-        //
-        // Reference: Kulla & Conty, "Revisiting Physically Based Shading at Imageworks"
-        // Reference: Filament docs, "Energy loss in specular reflectance" section
-        // ---------------------------------------------------------------------
-        float oneMinusDfgY = 1.0 - dfg.y;
-        float energyBias = dfg.y + oneMinusDfgY * oneMinusDfgY * oneMinusDfgY;
-        energyBias = max(energyBias, 0.001);  // Final safety clamp
-        vec3 energyCompensation = 1.0 + specularColor * (1.0 / energyBias - 1.0);
 
         // ---------------------------------------------------------------------
         // FINAL IBL COMPOSITION
