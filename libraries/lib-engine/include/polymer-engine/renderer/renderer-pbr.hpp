@@ -26,7 +26,8 @@
 // - One renderer per GL context: its framebuffers and VAOs belong to the context it first rendered in.
 // - GL state: render() snapshots the caller's state on entry and restores it on exit (gl_state_snapshot, §5.4), then
 //   binds sampler 0 on units 0-22. Textures on units 1-22 and UBO bindings 0-2 are clobbered. Inside, every pass sets
-//   all the state it reads; GL_FRAMEBUFFER_SRGB is never touched.
+//   all the state it reads. Every target is linear; only the post chain switches GL_FRAMEBUFFER_SRGB, off while it
+//   runs, so the present writes the encoded display unchanged.
 // - Texture units: materials 0-15; frame 16 shadow array through a compare sampler (LEQUAL, LINEAR, CLAMP_TO_BORDER,
 //   border 1), 17 the same array raw (NEAREST, CLAMP_TO_EDGE), 18 irradiance, 19 radiance, 20 DFG LUT, 21 scene colour,
 //   22 scene depth, with 1x1 dummies (depth dummies hold 1.0; the dummy array takes the same samplers). The shaders
