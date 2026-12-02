@@ -4,6 +4,7 @@
 
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 
+#include <limits>
 #include <stdexcept>
 
 using namespace polymer;
@@ -79,14 +80,20 @@ namespace polymer
         initialized = true;
     }
 
-    // No texture parameters: units 16 and 17 sample it through the shadow samplers
-    void pbr_renderer::ensure_shadow_array(uint32_t resolution)
+    // No texture parameters: units 16 and 17 sample it through the shadow samplers. A framebuffer past the array's layers
+    // is deleted, so it holds no attachment to a deleted array's storage.
+    void pbr_renderer::ensure_shadow_array(uint32_t resolution, uint32_t layers)
     {
         const GLsizei size = static_cast<GLsizei>(resolution);
-        if (shadow_array.handle != 0 && shadow_array.width == size) return;
-        shadow_array.allocate(size, size, frame_uniforms::num_cascades, GL_DEPTH_COMPONENT32F, 1);
+        if (shadow_array.handle != 0 && shadow_array.width == size && shadow_array.layers == static_cast<GLsizei>(layers)) return;
+        shadow_array.allocate(size, size, static_cast<GLsizei>(layers), GL_DEPTH_COMPONENT32F, 1);
         for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
         {
+            if (c >= layers)
+            {
+                shadow_layers[c] = gl_framebuffer();
+                continue;
+            }
             glNamedFramebufferTextureLayer(shadow_layers[c], GL_DEPTH_ATTACHMENT, shadow_array, 0, static_cast<GLint>(c));
             if (glCheckNamedFramebufferStatus(shadow_layers[c], GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("pbr_renderer: incomplete shadow framebuffer");
         }
@@ -116,6 +123,9 @@ namespace polymer
         }
         const int2 size = render_size(settings, out);
         if (size.x <= 0 || size.y <= 0) throw std::invalid_argument("pbr_renderer: empty render size " + std::to_string(size.x) + "x" + std::to_string(size.y));
+        const aabb_3d & bounds = settings.shadow.bounds;
+        const bool bounds_valid = bounds.min().x <= bounds.max().x && bounds.min().y <= bounds.max().y && bounds.min().z <= bounds.max().z && length(bounds.size()) > 0.f;
+        if (settings.shadow.enabled && settings.shadow.fit == shadow_fit::bounds && !bounds_valid) throw std::invalid_argument("pbr_renderer: a bounds shadow fit needs a box with min <= max and a non-zero diagonal");
 
         simple_cpu_timer cpu_timer;
         cpu_timer.start();
@@ -133,13 +143,19 @@ namespace polymer
         shadow_cascades cascades;
         if (shadowed)
         {
-            ensure_shadow_array(settings.shadow.resolution);
-            cascades = fit_shadow_cascades(frame.view.view, frame.view.near_clip, std::min(settings.shadow.distance, frame.view.far_clip), aspect_from_projection(frame.view.projection),
-                                           vfov_from_projection(frame.view.projection), lights.directional[lights.shadow_light].direction,
-                                           static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda, frame_uniforms::num_cascades);
+            const float3 & light_dir = lights.directional[lights.shadow_light].direction;
+            if (settings.shadow.fit == shadow_fit::bounds) cascades = fit_shadow_bounds(bounds, light_dir);
+            else
+            {
+                cascades = fit_shadow_cascades(frame.view.view, frame.view.near_clip, std::min(settings.shadow.distance, frame.view.far_clip), aspect_from_projection(frame.view.projection),
+                                               vfov_from_projection(frame.view.projection), light_dir, static_cast<float>(settings.shadow.resolution), settings.shadow.split_lambda,
+                                               frame_uniforms::num_cascades);
+            }
+            ensure_shadow_array(settings.shadow.resolution, static_cast<uint32_t>(cascades.shadow_matrices.size()));
         }
+        const uint32_t shadow_layer_count = static_cast<uint32_t>(cascades.shadow_matrices.size());
 
-        // Unshadowed frames upload shadow_light -1 and zero cascades
+        // Unshadowed frames upload shadow_light -1 and zero cascades; a cascade slot past the fit's layers holds no view depth
         frame_uniforms::per_frame frame_block = {};
         for (size_t i = 0; i < lights.directional.size(); ++i)
         {
@@ -158,6 +174,11 @@ namespace polymer
         {
             for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
             {
+                if (c >= shadow_layer_count)
+                {
+                    frame_block.cascade_split[c] = float4(std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), 0, 0);
+                    continue;
+                }
                 frame_block.cascade_view_proj[c] = cascades.shadow_matrices[c];
                 frame_block.cascade_split[c] = float4(cascades.split_planes[c].x, cascades.split_planes[c].y, 0, 0);
             }
@@ -199,9 +220,9 @@ namespace polymer
             caster.polygon_offset = settings.shadow.polygon_offset;
             apply_raster_state(caster);
 
-            // One pass per cascade layer
+            // One pass per shadow layer
             shadow_program.bind();
-            for (uint32_t c = 0; c < frame_uniforms::num_cascades; ++c)
+            for (uint32_t c = 0; c < shadow_layer_count; ++c)
             {
                 glBindFramebuffer(GL_FRAMEBUFFER, shadow_layers[c]);
                 glClearNamedFramebufferfv(shadow_layers[c], GL_DEPTH, 0, &depth_one);

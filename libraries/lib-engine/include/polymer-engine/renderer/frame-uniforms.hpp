@@ -35,7 +35,7 @@ namespace polymer
             float4 hemisphere_sky;
             float4 hemisphere_ground;
             float4x4 cascade_view_proj[num_cascades];
-            float4 cascade_split[num_cascades];        // x = near, y = far split (view-space depth)
+            float4 cascade_split[num_cascades];        // x = near, y = far split (view-space depth); a bounds fit: cascade 0 spans every depth, cascade 1 none (x > y)
             int32_t directional_count;
             int32_t point_count;
             int32_t shadow_light;                       // the directional light with this frame's shadow map; -1 = none

@@ -3,6 +3,7 @@
 #ifndef polymer_renderer_pbr_hpp
 #define polymer_renderer_pbr_hpp
 
+#include "polymer-core/math/math-core.hpp"
 #include "polymer-core/util/simple-timer.hpp"
 
 #include "polymer-gfx-gl/gl-api.hpp"
@@ -37,10 +38,11 @@
 //   [-1, directional.size()), so a frame without a directional light sets -1. Only that light casts the shadow; the
 //   uploaded shadow_light is -1 when the frame is unshadowed.
 // - Targets are lazy, at render_size(): MSAA only when samples > 1, the resolve target always, the scene-colour copy on
-//   demand at 1 sample, the shadow array on the first shadowed frame, the post chain's display and ping targets.
+//   demand at 1 sample, the shadow array on the first shadowed frame (one layer per cascade, or one for a bounds fit),
+//   the post chain's display and ping targets.
 //   Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
-//   item.cast_shadow && material.cast_shadows, drawn with cull none and settings.shadow.polygon_offset once per cascade
+//   item.cast_shadow && material.cast_shadows, drawn with cull none and settings.shadow.polygon_offset once per shadow
 //   layer (depth_only, no geometry shader), so open sheets and cards cast from either side.
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
@@ -54,13 +56,20 @@ namespace polymer
 {
     enum class shadow_filter : uint32_t { hard, pcf3x3 };     // lib/shadow.glsl; each tap is a hardware 2x2 PCF
 
-    // Cascades fit a perspective view: an orthographic projection has no vfov and gets wrong cascades
+    // cascades: num_cascades layers split along a perspective view (fit_shadow_cascades); an orthographic projection has
+    // no vfov and gets wrong cascades. bounds: one orthographic layer fitted to the caller's world-space box
+    // (fit_shadow_bounds), for any view; the caller keeps its own bounds math. PerFrame carries it as cascade 0 with a
+    // split over every view depth and cascade 1 with an empty split, so lib/shadow.glsl reads both fits unchanged.
+    enum class shadow_fit : uint32_t { cascades, bounds };
+
     struct shadow_settings
     {
         bool enabled = false;
-        uint32_t resolution = 2048;     // texels per side of each cascade layer; 2048: 32 MiB for the two D32F layers, allocated on the first shadowed frame
-        float distance = 100.f;         // view-space depth where the last cascade ends, clamped to the view's far clip
-        float split_lambda = 0.095f;
+        shadow_fit fit = shadow_fit::cascades;
+        uint32_t resolution = 2048;     // texels per side of each layer; 2048: 16 MiB per D32F layer (two cascades: 32 MiB), allocated on the first shadowed frame
+        float distance = 100.f;         // cascades: view-space depth where the last cascade ends, clamped to the view's far clip
+        float split_lambda = 0.095f;    // cascades
+        aabb_3d bounds;                 // bounds: holds every caster and receiver; min <= max with a non-zero diagonal, or render() throws
         shadow_filter filter = shadow_filter::pcf3x3;
         float2 polygon_offset = {2.5f, 4.f};    // glPolygonOffset(factor, units) on every caster, which culls no face
         float bias = 0.0005f;           // subtracted from the receiver's light-space depth
@@ -138,11 +147,11 @@ namespace polymer
         gl_render_target resolve;
         gl_render_target scene_copy;
         gl_texture_2d_array shadow_array;
-        std::array<gl_framebuffer, frame_uniforms::num_cascades> shadow_layers;     // layer c of shadow_array as depth
+        std::array<gl_framebuffer, frame_uniforms::num_cascades> shadow_layers;     // layer c of shadow_array as depth; past its layers, none
         post_chain post;                // owns the renderer's full-screen VAO
 
         void initialize();
-        void ensure_shadow_array(uint32_t resolution);
+        void ensure_shadow_array(uint32_t resolution, uint32_t layers);
 
     public:
 

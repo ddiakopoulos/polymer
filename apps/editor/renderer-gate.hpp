@@ -6,6 +6,7 @@
 #include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/frame-uniforms.hpp"
 #include "polymer-engine/renderer/renderer-debug.hpp"
+#include "polymer-engine/renderer/shadow-cascades.hpp"
 #include "polymer-engine/renderer/grid-draw.hpp"
 #include "polymer-engine/renderer/unlit-material.hpp"
 #include "polymer-engine/scene-render.hpp"
@@ -30,6 +31,7 @@
 // double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25; for the caster pass,
 // the triangle facing the sun and the same triangle wound away from it.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
+// renderer_gate_shadow_bounds checks fit_shadow_bounds (X2) on the CPU.
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 // renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
 // renderer_gate_lib_functions evaluates lib/color.glsl and lib/brdf.glsl (PC5) at known values.
@@ -429,6 +431,45 @@ inline void renderer_gate_uniform_blocks(gfx_gate_tally & tally, const std::stri
     }
 }
 
+// fit_shadow_bounds (X2) on the CPU, for lights along +z (the up-hint switch), +y and two slants: one layer; every corner
+// of the box lands strictly inside the clip cube; the box spans 1 / 1.04 of the window on both axes (2% pad on each
+// side); a point moved towards the light keeps its window position and comes nearer
+inline void renderer_gate_shadow_bounds(gfx_gate_tally & tally)
+{
+    const polymer::aabb_3d box(float3(-3.f, 1.f, -0.5f), float3(5.f, 4.f, 2.f));
+    const std::vector<float3> light_dirs = {{0.f, 0.f, 1.f}, {0.f, 1.f, 0.f}, normalize(float3(0.3f, 1.f, 0.5f)), normalize(float3(-1.f, -0.2f, 0.4f))};
+    bool one_layer = true;
+    bool corners_inside = true;
+    bool padded = true;
+    bool along_light = true;
+    for (const float3 & l : light_dirs)
+    {
+        const polymer::shadow_cascades fit = polymer::fit_shadow_bounds(box, l);
+        one_layer = one_layer && fit.shadow_matrices.size() == 1 && fit.view_matrices.size() == 1 && fit.proj_matrices.size() == 1 && fit.split_planes.size() == 1 &&
+                    fit.shadow_matrices[0] == fit.proj_matrices[0] * fit.view_matrices[0];
+        if (fit.shadow_matrices.size() != 1) continue;
+        const float4x4 & m = fit.shadow_matrices[0];
+        float2 lo(1.f, 1.f);
+        float2 hi(-1.f, -1.f);
+        for (int k = 0; k < 8; ++k)
+        {
+            const float3 corner((k & 1) ? box.max().x : box.min().x, (k & 2) ? box.max().y : box.min().y, (k & 4) ? box.max().z : box.min().z);
+            const float3 ndc = polymer::transform_coord(m, corner);
+            corners_inside = corners_inside && maxelem(abs(ndc)) < 1.f;
+            lo = min(lo, float2(ndc.x, ndc.y));
+            hi = max(hi, float2(ndc.x, ndc.y));
+        }
+        padded = padded && std::abs((hi.x - lo.x) - 2.f / 1.04f) < 1e-4f && std::abs((hi.y - lo.y) - 2.f / 1.04f) < 1e-4f;
+        const float3 a = polymer::transform_coord(m, box.center());
+        const float3 b = polymer::transform_coord(m, box.center() + l * 0.5f);
+        along_light = along_light && std::abs(a.x - b.x) < 1e-5f && std::abs(a.y - b.y) < 1e-5f && b.z < a.z;
+    }
+    gfx_gate_check(tally, one_layer, "shadow bounds fit: one layer, its shadow matrix = projection * view");
+    gfx_gate_check(tally, corners_inside, "shadow bounds fit: every corner of the box lies inside the clip cube");
+    gfx_gate_check(tally, padded, "shadow bounds fit: the box spans 1 / 1.04 of the window on both axes (2% pad per side)");
+    gfx_gate_check(tally, along_light, "shadow bounds fit: a point moved towards the light keeps its window position and comes nearer");
+}
+
 inline polymer::render_view renderer_gate_view(float aspect)
 {
     polymer::render_view view;
@@ -801,6 +842,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
     renderer_gate_raster_mapping(tally);
     renderer_gate_sampler_budget(tally);
     renderer_gate_uniform_blocks(tally, asset_dir + "/shaders/renderer");
+    renderer_gate_shadow_bounds(tally);
 
     const float4 clear = {0.125f, 0.25f, 0.375f, 1.f};
     const float4 triangle_color = {1.f, 0.5f, 0.25f, 1.f};
@@ -1166,6 +1208,36 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             if (per_frame != 0) glGetNamedBufferSubData(per_frame, 0, sizeof(frame_block), &frame_block);
             gfx_gate_check(tally, per_frame != 0 && frame_block.cascade_split[0].x == 0.1f && frame_block.cascade_split[polymer::frame_uniforms::num_cascades - 1].y == d.last_split, d.name);
         }
+
+        // A bounds fit (X2) around the triangle facing the sun: a one-layer array that holds it, and PerFrame carries
+        // fit_shadow_bounds' matrix as cascade 0 over every view depth with an empty cascade 1. Back on cascades, the array
+        // grows to two layers again and both hold the caster (the second framebuffer is re-attached).
+        settings.shadow.fit = polymer::shadow_fit::bounds;
+        settings.shadow.bounds = polymer::aabb_3d(float3(-0.5f, -0.5f, -0.1f), float3(0.5f, 0.5f, 0.1f));
+        {
+            probe->clear();
+            renderer.render(basic, settings, out);
+            const GLuint array = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].frame_units[0]) : 0;
+            gfx_gate_check(tally, renderer_gate_layers_hold_caster(array, 1), "renderer shadow bounds: one layer, holding the triangle facing the sun inside its clear");
+            polymer::frame_uniforms::per_frame frame_block = {};
+            const GLuint per_frame = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].per_frame_buffer) : 0;
+            if (per_frame != 0) glGetNamedBufferSubData(per_frame, 0, sizeof(frame_block), &frame_block);
+            const polymer::shadow_cascades fit = polymer::fit_shadow_bounds(settings.shadow.bounds, basic.lights.directional[0].direction);
+            const float largest = std::numeric_limits<float>::max();
+            bool same_matrix = true;
+            for (int c = 0; c < 4; ++c) same_matrix = same_matrix && maxelem(abs(frame_block.cascade_view_proj[0][c] - fit.shadow_matrices[0][c])) <= 1e-5f;
+            gfx_gate_check(tally, per_frame != 0 && same_matrix && frame_block.cascade_split[0].x == -largest &&
+                           frame_block.cascade_split[0].y == largest && frame_block.cascade_split[1].x > frame_block.cascade_split[1].y,
+                           "renderer shadow bounds: PerFrame cascade 0 is fit_shadow_bounds' matrix over every view depth, cascade 1 holds no depth");
+        }
+        settings.shadow.fit = polymer::shadow_fit::cascades;
+        {
+            probe->clear();
+            renderer.render(caster, settings, out);
+            const GLuint array = probe->size() == 3 ? static_cast<GLuint>((*probe)[1].frame_units[0]) : 0;
+            gfx_gate_check(tally, renderer_gate_layers_hold_caster(array, static_cast<GLint>(polymer::frame_uniforms::num_cascades)),
+                           "renderer shadow: back on cascades after a bounds fit, every cascade layer holds the caster");
+        }
         settings.shadow = saved_shadow;
 
         // Adversarial entry state, at 1 and 4 samples, shadows off and on, with a reads_scene_color item
@@ -1243,7 +1315,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         glDeleteVertexArrays(1, &vertex_array);
         glDeleteFramebuffers(1, &framebuffer);
 
-        // Light validation throws before any GL call
+        // Light and shadow-box validation throw before any GL call
         polymer::frame_input too_many = basic;
         too_many.lights.directional.resize(5);
         bool threw = false;
@@ -1257,6 +1329,14 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         try { renderer.render(bad_shadow, settings, out); }
         catch (const std::invalid_argument &) { threw = true; }
         gfx_gate_check(tally, threw, "renderer: shadow_light 1 with one directional light throws");
+
+        polymer::renderer_settings empty_bounds = settings;
+        empty_bounds.shadow.enabled = true;
+        empty_bounds.shadow.fit = polymer::shadow_fit::bounds;
+        threw = false;
+        try { renderer.render(basic, empty_bounds, out); }
+        catch (const std::invalid_argument &) { threw = true; }
+        gfx_gate_check(tally, threw, "renderer: a bounds shadow fit with the default (empty) box throws");
     }
     catch (const std::exception & e)
     {

@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 namespace polymer
 {
+    // The layers of the shadow array, one entry each: the cascades of fit_shadow_cascades or the one layer of fit_shadow_bounds
     struct shadow_cascades
     {
         std::vector<float2> split_planes;
@@ -101,6 +103,50 @@ namespace polymer
             out.split_planes.push_back(float2(splitNear, splitFar));
         }
 
+        return out;
+    }
+
+    // One orthographic layer that holds a world-space box seen along light_dir (towards the light), for any view: the
+    // window is the box's light-space extent plus 2% on each side, and the depth range reaches 2% of the box diagonal past
+    // the box on each side, so no corner sits on a clip plane. The box must hold every caster and every receiver: a
+    // receiver outside its depth range reads the border or a wrong depth. Its split spans every view depth, so receivers
+    // never leave the layer. The box needs min <= max and a non-zero diagonal (pbr_renderer::render checks it).
+    inline shadow_cascades fit_shadow_bounds(const aabb_3d & bounds, const float3 & light_dir)
+    {
+        const float3 l = normalize(light_dir);
+        const float3 forward = -l;
+        const float3 up_hint = std::abs(forward.z) > 0.95f ? float3(0.f, 1.f, 0.f) : float3(0.f, 0.f, 1.f);
+        const float3 side = normalize(cross(forward, up_hint));
+        const float3 up = cross(side, forward);
+        const float diagonal = length(bounds.size());
+        const float3 eye = bounds.center() + l * diagonal;
+        const float4x4 view = {{side.x, up.x, -forward.x, 0.f}, {side.y, up.y, -forward.y, 0.f}, {side.z, up.z, -forward.z, 0.f},
+                               {-dot(side, eye), -dot(up, eye), dot(forward, eye), 1.f}};
+
+        float2 xy_min(std::numeric_limits<float>::max(), std::numeric_limits<float>::max());
+        float2 xy_max(-std::numeric_limits<float>::max(), -std::numeric_limits<float>::max());
+        float z_min = std::numeric_limits<float>::max();
+        float z_max = -std::numeric_limits<float>::max();
+        for (int k = 0; k < 8; ++k)
+        {
+            const float3 corner((k & 1) ? bounds.max().x : bounds.min().x, (k & 2) ? bounds.max().y : bounds.min().y, (k & 4) ? bounds.max().z : bounds.min().z);
+            const float4 v = view * float4(corner, 1.f);
+            xy_min = min(xy_min, float2(v.x, v.y));
+            xy_max = max(xy_max, float2(v.x, v.y));
+            z_min = std::min(z_min, static_cast<float>(v.z));
+            z_max = std::max(z_max, static_cast<float>(v.z));
+        }
+        const float2 pad = (xy_max - xy_min) * 0.02f;
+        const float depth_pad = diagonal * 0.02f;
+        xy_min -= pad;
+        xy_max += pad;
+        const float4x4 projection = make_orthographic_matrix(xy_min.x, xy_max.x, xy_min.y, xy_max.y, -z_max - depth_pad, -z_min + depth_pad);
+
+        shadow_cascades out;
+        out.view_matrices.push_back(view);
+        out.proj_matrices.push_back(projection);
+        out.shadow_matrices.push_back(projection * view);
+        out.split_planes.push_back(float2(-std::numeric_limits<float>::max(), std::numeric_limits<float>::max()));
         return out;
     }
 }

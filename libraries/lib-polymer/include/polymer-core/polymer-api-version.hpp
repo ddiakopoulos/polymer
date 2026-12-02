@@ -39,6 +39,9 @@
 //          12 = gl_renderable_grid writes window depth (0.5 z_ndc + 0.5) and takes units_per_meter; draw() sets alpha blending
 //              with depth writes off and restores the caller's blend state, depth mask, program and VAO (it used to leave
 //              the blend state to the caller and unbind program and VAO); DSA VAO; renderer/grid-draw.hpp make_grid_draw.
-#define POLYMER_API_VERSION 12
+//          13 = shadow_settings::fit (shadow_fit::cascades, bounds), bounds (aabb_3d) and polygon_offset; fit_shadow_bounds
+//              (shadow-cascades.hpp): one orthographic layer fitted to a caller box; every caster is drawn with cull none
+//              and the polygon offset (it was front-face culled). First clients: plotter geom_tile and curve_relief.
+#define POLYMER_API_VERSION 13
 
 #endif // end polymer_api_version_hpp
