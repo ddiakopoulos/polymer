@@ -46,6 +46,11 @@
 //              sky visibility and direct sun; shaders/heightfield/hf_shadow_comp.glsl, hf_light_comp.glsl) and
 //              shaders/lib/heightfield.glsl (hf_sample_cubic, hf_light_at, hf_sun_share, hf_sky_and_bounce). Additive.
 //              First client: plotter sand_dunes.
-#define POLYMER_API_VERSION 14
+//          15 = polymer-gfx-gl/gl-physical-atmosphere.hpp (gl_physical_atmosphere: a physical sky's frame (sun at the
+//              ground, multiple scattering, L1 SH sky irradiance, analytic exposure) in one cached compute dispatch,
+//              shaders/atmosphere/atmosphere_frame_comp.glsl, read as a uniform block) and shaders/lib/atmosphere.glsl
+//              (atmosphere_frame, sun_transmittance, multiple_scattering, sky_radiance, through_air, sky_irradiance).
+//              Additive. First client: plotter sand_dunes.
+#define POLYMER_API_VERSION 15
 
 #endif // end polymer_api_version_hpp
