@@ -71,8 +71,8 @@ in vec3 v_bitangent;            // Bitangent vector for normal mapping (TBN matr
 
 // Base material properties
 // Note: These are multiplied with texture samples when maps are present
-uniform float u_roughness = 1;   // Perceptual roughness [0,1]. Controls specular highlight sharpness.
-uniform float u_metallic = 1;    // Metalness [0,1]. Binary in practice (0=dielectric, 1=metal).
+uniform float u_roughness = 0.5; // Perceptual roughness [0,1]. Controls specular highlight sharpness.
+uniform float u_metallic = 0;    // Metalness [0,1]. Binary in practice (0=dielectric, 1=metal).
 uniform float u_opacity = 1;     // Surface opacity for transparency
 
 // Texture samplers for PBR material maps
@@ -116,7 +116,7 @@ uniform float u_shadowOpacity = 1.0;          // Shadow darkness [0,1]. 0=no sha
 uniform vec3 u_albedo = vec3(1, 1, 1);
 
 // Emissive color: Added to final output, useful for glowing materials
-uniform vec3 u_emissive = vec3(1, 1, 1);
+uniform vec3 u_emissive = vec3(0, 0, 0);
 
 // DEPRECATED: specularLevel is superseded by reflectance parameter
 // Kept for backwards compatibility. Dielectrics typically have F0 of 0.02-0.05 (2-5% reflectance)

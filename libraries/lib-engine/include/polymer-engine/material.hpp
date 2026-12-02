@@ -173,11 +173,13 @@ namespace polymer
         virtual gl_shader & bind(const draw_item & item, const draw_context & ctx) override final;
         virtual void resolve_variants() override final;
 
+        // A new material is a mid-rough white dielectric (it was a mirror chrome: roughness 0.04, metallic 1);
+        // pbr_material_frag.glsl's uniform defaults match
         std::unordered_map<std::string, uniform_variant_t> uniform_table
         {
             {"u_albedo",            polymer::property<float3>({1.f, 1.f, 1.f}) },
-            {"u_roughness",         polymer::property<float>(0.04f) },
-            {"u_metallic",          polymer::property<float>(1.f) },
+            {"u_roughness",         polymer::property<float>(0.5f) },
+            {"u_metallic",          polymer::property<float>(0.f) },
             {"u_emissive",          polymer::property<float3>({0.f, 0.f, 0.f}) },
             {"u_emissiveStrength",  polymer::property<float>(0.f) },
             {"u_specularLevel",     polymer::property<float>(0.01f) },
