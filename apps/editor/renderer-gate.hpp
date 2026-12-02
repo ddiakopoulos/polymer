@@ -20,7 +20,8 @@
 // next::pbr_renderer drawing test materials (renderer_vert.glsl + a constant or a scene-colour fragment), checked with raw
 // glGet* calls and texture readbacks, plus make_draw_order, the material raster mapping and check_sampler_budget on their own. Failures print through
 // gfx_gate_check. The scene: a camera at (0, 0, 2) looking
-// down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view.
+// down -z, a triangle at z = 0 over the centre pixel and no corner, a backdrop quad at z = -1 over the whole view; for the
+// double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
 
@@ -557,6 +558,38 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
                 gfx_gate_check(tally, per_frame != 0 && frame_block.shadow_filter == static_cast<int32_t>(core::shadow_filter::hard) && frame_block.shadow_bias == 0.00125f,
                                "renderer: inside bind() PerFrame holds the settings' shadow filter and bias (hard, 0.00125)");
             }
+        }
+
+        // A double-sided translucent item: its front-facing triangle (z = 0.25) is listed before its back-facing one (z = -0.25)
+        {
+            const std::string sided_fragment = "#version 450\nout vec4 f_color;\nvoid main() { f_color = gl_FrontFacing ? vec4(1.0, 0.0, 0.0, 0.5) : vec4(0.0, 1.0, 0.0, 0.5); }\n";
+            renderer_gate_material sided;
+            sided.id = "sided";
+            sided.program = gl_shader(vertex, sided_fragment);
+            sided.queue = core::render_queue::translucent;
+            sided.raster.cull = polymer::cull_mode::none;
+            sided.raster.blend = polymer::blend_mode::alpha;
+            sided.raster.depth_write = false;
+            sided.probe = probe;
+
+            polymer::geometry sided_geometry;
+            sided_geometry.vertices = {{-0.5f, -0.5f, 0.25f}, {0.5f, -0.5f, 0.25f}, {0.f, 0.5f, 0.25f}, {-0.5f, -0.5f, -0.25f}, {0.5f, -0.5f, -0.25f}, {0.f, 0.5f, -0.25f}};
+            sided_geometry.faces = {{0, 1, 2}, {3, 5, 4}};
+            gl_mesh sided_mesh = polymer::make_mesh_from_geometry(sided_geometry);
+
+            core::frame_input two_sided = basic;
+            two_sided.items.clear();
+            two_sided.custom.clear();
+            two_sided.items.emplace_back(sided_mesh, sided);
+
+            probe->clear();
+            const core::frame_outputs o = renderer.render(two_sided, settings, out);
+            gfx_gate_check(tally, probe->size() == 1 && (*probe)[0].id == "sided" && renderer_gate_raster_matches((*probe)[0], sided.raster),
+                           "renderer: a double-sided translucent item binds once, inside bind() its raster culls nothing");
+            // Back faces then front faces: 0.5 front + 0.25 back + 0.25 clear; one draw in index order would give 0.5 back + 0.25 front + 0.25 clear
+            const float4 front_over_back = float4(1.f, 0.f, 0.f, 0.5f) * 0.5f + float4(0.f, 1.f, 0.f, 0.5f) * 0.25f + clear * 0.25f;
+            gfx_gate_check(tally, renderer_gate_texel(gfx_gate_read_color(o.hdr, base_size.x * base_size.y), base_size, base_size.x / 2, base_size.y / 2) == front_over_back,
+                           "renderer: a double-sided translucent item draws its back faces, then its front faces");
         }
 
         // Settings across frames: msaa 4 -> 1 -> 4, shadows on -> off -> on, resolution 4096 -> 2048

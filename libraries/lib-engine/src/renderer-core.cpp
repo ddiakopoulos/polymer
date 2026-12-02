@@ -283,6 +283,17 @@ namespace polymer
 
                 gl_shader & program = material.bind(item, ctx);
                 program.bind();
+
+                // A double-sided translucent item draws its back faces first, so a closed surface blends far wall then near wall
+                if (material.queue == render_queue::translucent && material.raster.cull == cull_mode::none)
+                {
+                    raster_state sided = material.raster;
+                    sided.cull = cull_mode::front;
+                    apply_raster_state(sided);
+                    item.mesh.get().draw_elements();
+                    sided.cull = cull_mode::back;
+                    apply_raster_state(sided);
+                }
                 item.mesh.get().draw_elements();
             }
 

@@ -38,6 +38,8 @@
 //   frame. Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
 //   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
+// - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
+//   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
 // - polymer::next holds the core's final names until the rename (S15).
 
 namespace polymer
