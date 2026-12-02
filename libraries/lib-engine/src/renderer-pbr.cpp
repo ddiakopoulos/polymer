@@ -2,7 +2,6 @@
 #include "polymer-engine/renderer/shadow-cascades.hpp"
 #include "polymer-engine/renderer/dfg-lut.hpp"
 
-#include "polymer-gfx-gl/gl-procedural-mesh.hpp"
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 
 #include <stdexcept>
@@ -40,7 +39,7 @@ inline void enable_full_writes()
 
 namespace polymer
 {
-    pbr_renderer::pbr_renderer(const std::string & polymer_asset_dir) : asset_dir(polymer_asset_dir) {}
+    pbr_renderer::pbr_renderer(const std::string & polymer_asset_dir) : asset_dir(polymer_asset_dir), post(polymer_asset_dir) {}
 
     int2 pbr_renderer::render_size(const renderer_settings & settings, const output_target & out) const
     {
@@ -56,9 +55,6 @@ namespace polymer
         const std::string shaders = asset_dir + "/shaders";
         shadow_program = compile_core_program("shadow program", shaders + "/renderer/shadowcascade_vert.glsl", shaders + "/renderer/shadowcascade_frag.glsl",
                                               shaders + "/renderer/shadowcascade_geom.glsl", {shaders + "/renderer"});
-        tonemap_program = compile_core_program("tonemap program", shaders + "/renderer/post_tonemap_vert.glsl", shaders + "/renderer/post_tonemap_frag.glsl",
-                                               std::string(), {shaders});   // includes lib/tonemap.glsl
-        post_quad = make_fullscreen_quad();
         dfg_lut = generate_dfg_lut(128);
 
         const float depth_one = 1.f;
@@ -95,8 +91,8 @@ namespace polymer
     {
         msaa.release();
         resolve.release();
-        post.release();
         scene_copy.release();
+        post.release_targets();
         shadow_array = gl_texture_2d_array();
         shadow_framebuffer = gl_framebuffer();
     }
@@ -127,8 +123,6 @@ namespace polymer
         if (multisampled) msaa.ensure(size, settings.msaa_samples, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
         else msaa.release();
         resolve.ensure(size, 1, {GL_RGBA16F}, GL_DEPTH_COMPONENT32F);
-        if (settings.tonemap.enabled) post.ensure(size, 1, {GL_RGBA32F}, 0);
-        else post.release();
 
         const bool shadowed = settings.shadow.enabled && lights.shadow_light >= 0;
         shadow_cascades cascades;
@@ -301,24 +295,7 @@ namespace polymer
             msaa.resolve_to(resolve);
         }
 
-        if (settings.tonemap.enabled)
-        {
-            glBindFramebuffer(GL_FRAMEBUFFER, post.framebuffer());
-            glViewport(0, 0, size.x, size.y);
-            enable_full_writes();
-            raster_state fullscreen;
-            fullscreen.cull = cull_mode::none;
-            fullscreen.depth_test = false;
-            fullscreen.depth_write = false;
-            apply_raster_state(fullscreen);
-
-            tonemap_program.bind();
-            tonemap_program.uniform("u_exposure", settings.tonemap.exposure);
-            tonemap_program.uniform("u_gamma", settings.tonemap.gamma);
-            tonemap_program.uniform("u_tonemapMode", static_cast<int>(settings.tonemap.mode));
-            tonemap_program.texture("s_texColor", 0, resolve.color(), GL_TEXTURE_2D);
-            post_quad.draw_elements();
-        }
+        const GLuint display = post.run(resolve.color(), size, frame.time, settings.display, settings.hdr_passes, settings.display_passes, out);
 
         gpu_timer->end(0);
         gpu_timer->end_frame();
@@ -328,7 +305,7 @@ namespace polymer
         frame_outputs outputs;
         outputs.hdr = resolve.color();
         outputs.depth = resolve.depth();
-        outputs.display = settings.tonemap.enabled ? post.color() : 0;
+        outputs.display = display;
         outputs.render_size = size;
         outputs.gpu_ms = std::max(gpu_timer->last_ms(0), 0.f);
         outputs.cpu_ms = static_cast<float>(cpu_timer.elapsed_ms());

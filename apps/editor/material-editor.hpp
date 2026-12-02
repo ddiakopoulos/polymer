@@ -12,7 +12,6 @@
 #include "gizmo-controller.hpp"
 #include "editor-inspector-ui.hpp"
 #include "polymer-core/tools/arcball.hpp"
-#include "polymer-gfx-gl/gl-texture-view.hpp"
 #include "polymer-core/util/util-win32.hpp"
 
 template<typename AssetHandleType>
@@ -46,7 +45,6 @@ bool draw_listbox(const std::string & label, ImGuiTextFilter & filter, int & sel
 
 struct material_editor_window final : public glfw_window
 {
-    std::unique_ptr<simple_texture_view> fullscreen_surface;
     std::unique_ptr<gui::imgui_instance> auxImgui;
     std::unique_ptr<arcball_controller> arcball;
 
@@ -86,11 +84,11 @@ struct material_editor_window final : public glfw_window
     {
         glfwMakeContextCurrent(window);
 
-        fullscreen_surface.reset(new simple_texture_view());
-
+        // The preview always showed the linear HDR colour as is: passthrough, no dither
         preview_renderer.reset(new pbr_renderer(global_asset_dir::get()->get_asset_dir()));
         preview_settings.msaa_samples = static_cast<uint32_t>(samples);
-        preview_settings.tonemap.enabled = false;
+        preview_settings.display.op = tonemap_operator::passthrough;
+        preview_settings.display.dither = false;
 
         // Create debug sphere asset and assign to a handle
         // These are created on the this gl context and cached as global variables in the asset table. It will be re-assigned
@@ -154,7 +152,6 @@ struct material_editor_window final : public glfw_window
         // destructor is called on the context of the destroyer. In the case of a secondary window,
         // that would be the main thread. Instead, we need to manually clean up everything here before
         // the destructor is called. 
-        fullscreen_surface.reset();
         preview_renderer.reset();
         auxImgui.reset();
         mesh_comp.reset();
@@ -225,8 +222,7 @@ struct material_editor_window final : public glfw_window
             }
 
             // A valid asset selection means the preview mesh would have a valid material. A minimized window is 0x0,
-            // and render() throws on an empty size.
-            frame_outputs outputs;
+            // and render() throws on an empty size. render() presents the preview into the bottom of the window.
             if (assetSelection >= 0 && width > 0 && height > 0)
             {
                 const std::shared_ptr<polymer_material> & material = material_comp->material.get();
@@ -251,7 +247,7 @@ struct material_editor_window final : public glfw_window
                 frame.lights.directional.push_back(sun);
                 frame.lights.shadow_light = -1;
 
-                outputs = preview_renderer->render(frame, preview_settings, output_target{0, int4(0, 0, width, int(previewHeight))});
+                preview_renderer->render(frame, preview_settings, output_target{0, int4(0, 0, width, int(previewHeight))});
             }
 
             glUseProgram(0);
@@ -432,12 +428,6 @@ struct material_editor_window final : public glfw_window
 
                 gui::imgui_fixed_window_end();
                 auxImgui->end_frame();
-            }
-
-            if (outputs.hdr != 0)
-            {
-                glViewport(0, 0, width, previewHeight);
-                fullscreen_surface->draw(outputs.hdr);
             }
 
             gl_check_error(__FILE__, __LINE__);

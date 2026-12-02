@@ -10,7 +10,6 @@
 
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/camera-controllers.hpp"
-#include "polymer-gfx-gl/gl-texture-view.hpp"
 
 using namespace polymer;
 
@@ -20,7 +19,6 @@ struct sample_engine_procedural_scene final : public polymer_app
     camera_controller_fps flycam;
 
     std::unique_ptr<gl_shader_monitor> shaderMonitor;
-    std::unique_ptr<simple_texture_view> fullscreen_surface;
 
     scene the_scene;
     pbr_renderer renderer{"../../assets"};
@@ -46,7 +44,6 @@ sample_engine_procedural_scene::sample_engine_procedural_scene() : polymer_app(1
     glViewport(0, 0, width, height);
 
     shaderMonitor.reset(new gl_shader_monitor());
-    fullscreen_surface.reset(new simple_texture_view());
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
 
@@ -67,7 +64,7 @@ sample_engine_procedural_scene::sample_engine_procedural_scene() : polymer_app(1
     cam.look_at({ 0, 0, 2 }, { 0, 0.1f, 0 });
     flycam.set_camera(&cam);
 
-    // The old pbr_renderer defaults: cascaded shadows at 4096, the tonemap pass on (exposure 1, gamma 2.2, ACES)
+    // Cascaded shadows at 4096 (the old pbr_renderer's); the display transform keeps the library default, AgX
     settings.shadow.enabled = true;
     settings.shadow.resolution = 4096;
 
@@ -107,16 +104,7 @@ void sample_engine_procedural_scene::on_draw()
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
     frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
     frame.time = static_cast<float>(elapsed_s);
-    const frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
-
-    glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, width, height);
-    glClearColor(1.f, 0.25f, 0.25f, 1.0f);
-    glEnable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-
-    fullscreen_surface->draw(outputs.display);
+    renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});   // presents into the window
 
     gl_check_error(__FILE__, __LINE__);
 

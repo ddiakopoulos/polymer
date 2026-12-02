@@ -61,9 +61,7 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
        asset_base + "/shaders/wireframe_geom.glsl",
        asset_base + "/shaders/renderer");
 
-    fullscreen_surface.reset(new simple_texture_view());
-
-    // The old pbr_renderer defaults: cascaded shadows at 4096, the tonemap pass on (exposure 1, gamma 2.2, ACES)
+    // Cascaded shadows at 4096 (the old pbr_renderer's); the display transform keeps the library default, AgX (decision 5)
     renderer.reset(new pbr_renderer(asset_base));
     render_settings.shadow.enabled = true;
     render_settings.shadow.resolution = 4096;
@@ -411,16 +409,14 @@ void scene_editor_app::on_draw()
         frame.time = static_cast<float>(frame_time_s);
         editorProfiler.end("gather-scene");
 
-        // Submit scene to the scene renderer
+        // The renderer presents into the screen framebuffer
         editorProfiler.begin("submit-scene");
         outputs = renderer->render(frame, render_settings, output_target{0, int4(0, 0, width, height)});
         editorProfiler.end("submit-scene");
 
-        // Draw to screen framebuffer
         glUseProgram(0);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, width, height);
-        fullscreen_surface->draw(render_settings.tonemap.enabled ? outputs.display : outputs.hdr);
 
         if (show_grid)
         {
@@ -725,10 +721,12 @@ void scene_editor_app::on_draw()
                 ImGui::SliderFloat("Far Clip", &cam.farclip, 2.f, 256.f);
 
                 combo_uint("MSAA Samples", render_settings.msaa_samples, {1, 2, 4, 8});
-                ImGui::Checkbox("Tonemap Pass", &render_settings.tonemap.enabled);
-                ImGui::SliderFloat("Exposure", &render_settings.tonemap.exposure, 0.1f, 10.f);
-                ImGui::SliderFloat("Gamma", &render_settings.tonemap.gamma, 1.f, 3.f);
-                ImGui::SliderInt("Tonemap Mode", &render_settings.tonemap.mode, 0, 2);   // 0 none, 1 Reinhard, 2 ACES (Narkowicz)
+                // The old pass off = Passthrough, its mode 0 = Linear; exact sRGB replaced the gamma slider (decision 5)
+                const std::array<const char *, 8> tonemap_names = tonemap_operator_names();
+                int tonemap = static_cast<int>(render_settings.display.op);
+                if (ImGui::Combo("Tonemap", &tonemap, tonemap_names.data(), static_cast<int>(tonemap_names.size()))) render_settings.display.op = static_cast<tonemap_operator>(tonemap);
+                ImGui::SliderFloat("Exposure (EV)", &render_settings.display.exposure_ev, -4.f, 4.f);
+                ImGui::Checkbox("Dither", &render_settings.display.dither);
 
                 ImGui::Dummy({ 0, 10 });
 

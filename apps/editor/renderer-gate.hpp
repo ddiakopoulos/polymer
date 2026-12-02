@@ -10,7 +10,9 @@
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
 #include "gfx-gate.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -107,6 +109,48 @@ struct renderer_gate_material : public polymer::base_material
         return program;
     }
 };
+
+// Writes u_scale * input + u_color (texel for texel) and records what the chain handed it
+struct renderer_gate_post_pass : public polymer::post_pass
+{
+    gl_shader program;
+    gl_vertex_array_object vao;
+    float scale = 0.f;
+    float4 color = {0.f, 0.f, 0.f, 1.f};
+    uint32_t calls = 0;
+    GLint input_format = 0;
+    int2 size = {0, 0};
+    float time = 0.f;
+    bool output_bound = false;      // ctx.output_framebuffer is a non-zero framebuffer, bound as the draw framebuffer
+
+    void render(const polymer::post_context & ctx) override
+    {
+        ++calls;
+        input_format = gfx_gate_level_parameter(ctx.input, GL_TEXTURE_INTERNAL_FORMAT);
+        size = ctx.size;
+        time = ctx.time;
+        output_bound = ctx.output_framebuffer != 0 && gfx_gate_integer(GL_DRAW_FRAMEBUFFER_BINDING) == static_cast<GLint>(ctx.output_framebuffer);
+        program.bind();
+        program.texture("s_input", 0, ctx.input, GL_TEXTURE_2D);
+        program.uniform("u_scale", scale);
+        program.uniform("u_color", color);
+        polymer::draw_fullscreen_triangle(vao);
+    }
+};
+
+// The sRGB OETF of lib/tonemap.glsl's linear_to_srgb
+inline float renderer_gate_srgb(float c) { return c < 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1.f / 2.4f) - 0.055f; }
+
+// Every texel's rgb within tolerance 8-bit steps of the expected colour (repeated when shorter), alpha 1
+inline bool renderer_gate_display_matches(const std::vector<float> & display, const std::vector<float> & expected, float tolerance)
+{
+    for (size_t i = 0; i < display.size(); ++i)
+    {
+        const float target = (i % 4 == 3) ? 1.f : std::min(std::max(expected[i % expected.size()], 0.f), 1.f);
+        if (std::abs(display[i] - target) * 255.f > tolerance) return false;
+    }
+    return true;
+}
 
 inline bool renderer_gate_no_gl_error()
 {
@@ -492,7 +536,7 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             gfx_gate_check(tally, gfx_gate_level_parameter(o.depth, GL_TEXTURE_INTERNAL_FORMAT) == GL_DEPTH_COMPONENT32F, name + ": depth is D32F");
             const std::vector<float> depths = gfx_gate_read_depth(o.depth, size.x * size.y);
             gfx_gate_check(tally, renderer_gate_depth_at(depths, size, size.x / 2, size.y / 2) < 1.f && renderer_gate_depth_at(depths, size, 0, 0) == 1.f, name + ": depth centre < 1, corner 1");
-            gfx_gate_check(tally, o.display != 0 && gfx_gate_level_parameter(o.display, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA32F, name + ": display is the RGBA32F post texture");
+            gfx_gate_check(tally, o.display != 0 && gfx_gate_level_parameter(o.display, GL_TEXTURE_INTERNAL_FORMAT) == GL_RGBA8 && gfx_gate_texture_size(o.display, size.x, size.y), name + ": display is RGBA8 at render size");
         }
 
         renderer.release_targets();
@@ -510,11 +554,99 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
         out.rect = int4(0, 0, base_size.x, base_size.y);
         settings.supersample = 1;
 
+        // The post chain inside render(): the display transform, HDR and display passes, the present into out.rect
         {
-            settings.tonemap.enabled = false;
-            const polymer::frame_outputs o = renderer.render(basic, settings, out);
-            gfx_gate_check(tally, o.display == 0, "renderer: display is 0 with the tonemap pass off");
-            settings.tonemap.enabled = true;
+            const GLsizei texels = base_size.x * base_size.y;
+            settings.display.dither = false;
+
+            settings.display.op = polymer::tonemap_operator::passthrough;
+            polymer::frame_outputs o = renderer.render(basic, settings, out);
+            const std::vector<float> hdr = gfx_gate_read_color(o.hdr, texels);
+            const std::vector<float> passthrough = gfx_gate_read_color(o.display, texels);
+            gfx_gate_check(tally, renderer_gate_display_matches(passthrough, hdr, 0.501f), "renderer post: passthrough without dither is the hdr colour in 8 bits");
+
+            settings.display.op = polymer::tonemap_operator::linear;
+            o = renderer.render(basic, settings, out);
+            std::vector<float> encoded = hdr;
+            for (float & c : encoded) c = renderer_gate_srgb(c);
+            gfx_gate_check(tally, renderer_gate_display_matches(gfx_gate_read_color(o.display, texels), encoded, 0.6f), "renderer post: linear without dither is the sRGB OETF of the hdr colour");
+
+            settings.display.op = polymer::tonemap_operator::passthrough;
+            settings.display.exposure_ev = 1.f;
+            o = renderer.render(basic, settings, out);
+            std::vector<float> doubled = hdr;
+            for (float & c : doubled) c *= 2.f;
+            gfx_gate_check(tally, renderer_gate_display_matches(gfx_gate_read_color(o.display, texels), doubled, 0.501f), "renderer post: exposure_ev 1 doubles the colour before the curve");
+            settings.display.exposure_ev = 0.f;
+
+            settings.display.dither = true;
+            o = renderer.render(basic, settings, out);
+            const std::vector<float> dithered = gfx_gate_read_color(o.display, texels);
+            gfx_gate_check(tally, renderer_gate_display_matches(dithered, hdr, 1.001f) && dithered != passthrough, "renderer post: the dither moves texels by at most one 8-bit step");
+            settings.display.dither = false;
+
+            // Passes write u_scale * input + u_color; the time is the frame's
+            const std::string fullscreen_vertex = assemble_shader_source({asset_dir + "/shaders/fullscreen_vert.glsl"}, {}, {}).text;
+            const std::string pass_fragment = "#version 450\nuniform sampler2D s_input;\nuniform float u_scale;\nuniform vec4 u_color;\nout vec4 f_color;\n"
+                                              "void main() { f_color = u_scale * texelFetch(s_input, ivec2(gl_FragCoord.xy), 0) + u_color; }\n";
+            std::array<std::shared_ptr<renderer_gate_post_pass>, 4> passes;
+            for (std::shared_ptr<renderer_gate_post_pass> & p : passes)
+            {
+                p = std::make_shared<renderer_gate_post_pass>();
+                p->program = gl_shader(fullscreen_vertex, pass_fragment);
+            }
+            passes[0]->color = float4(4.f, 0.5f, 0.25f, 1.f);          // HDR: a constant beyond 1
+            passes[1]->scale = 0.125f;                                  // HDR: scales the first
+            passes[1]->color = float4(0.f, 0.f, 0.f, 0.f);
+            passes[2]->color = float4(204.f, 102.f, 68.f, 255.f) / 255.f;   // display: a constant, even 8-bit steps
+            passes[3]->scale = 0.5f;                                    // display: halves the second
+            passes[3]->color = float4(0.f, 0.f, 0.f, 0.5f);
+
+            polymer::frame_input timed = basic;
+            timed.time = 3.5f;
+            settings.hdr_passes = {passes[0], passes[1]};
+            o = renderer.render(timed, settings, out);
+            const bool hdr_contexts = passes[0]->calls == 1 && passes[1]->calls == 1 && passes[0]->input_format == GL_RGBA16F && passes[1]->input_format == GL_RGBA16F &&
+                                      passes[0]->size == base_size && passes[0]->time == 3.5f && passes[0]->output_bound && passes[1]->output_bound;
+            gfx_gate_check(tally, hdr_contexts, "renderer post: each HDR pass runs once on an RGBA16F input at render size, into its bound output, at the frame's time");
+            gfx_gate_check(tally, renderer_gate_display_matches(gfx_gate_read_color(o.display, texels), std::vector<float>{0.5f, 0.0625f, 0.03125f, 1.f}, 0.501f) &&
+                           gfx_gate_all_equal(gfx_gate_read_color(o.hdr, texels), hdr),
+                           "renderer post: two HDR passes chain into the transform; hdr stays the resolved scene");
+
+            settings.display_passes = {passes[2], passes[3]};
+            passes[0]->enabled = false;
+            o = renderer.render(timed, settings, out);
+            const bool display_contexts = passes[0]->calls == 1 && passes[2]->calls == 1 && passes[3]->calls == 1 && passes[2]->input_format == GL_RGBA8 && passes[3]->input_format == GL_RGBA8 &&
+                                          passes[2]->output_bound && passes[3]->output_bound;
+            gfx_gate_check(tally, display_contexts, "renderer post: a disabled pass is skipped; each display pass runs once on an RGBA8 input into its bound output");
+            gfx_gate_check(tally, renderer_gate_display_matches(gfx_gate_read_color(o.display, texels), std::vector<float>{102.f / 255.f, 51.f / 255.f, 34.f / 255.f, 1.f}, 0.501f),
+                           "renderer post: two display passes chain after the transform into the display output");
+            settings.hdr_passes.clear();
+            settings.display_passes.clear();
+
+            // Present into a rect of a target pre-filled with a marker: texel for texel at 1x, bilinear at supersample 2, nothing else written
+            polymer::gl_render_target presented;
+            presented.ensure(int2(80, 60), 1, {GL_RGBA8}, 0);
+            const float4 marker = {0.f, 1.f, 0.f, 1.f};
+            const polymer::output_target inset{presented.framebuffer(), int4(8, 4, base_size.x, base_size.y)};
+            for (const uint32_t supersample : {1u, 2u})
+            {
+                const std::string name = "renderer present supersample " + std::to_string(supersample);
+                glClearNamedFramebufferfv(presented.framebuffer(), GL_COLOR, 0, marker.data());
+                settings.supersample = supersample;
+                o = renderer.render(basic, settings, inset);
+                const int2 size = base_size * static_cast<int>(supersample);
+                const std::vector<float> display = gfx_gate_read_color(o.display, size.x * size.y);
+                const std::vector<float> target = gfx_gate_read_color(presented.color(), 80 * 60);
+                const int2 target_size = {80, 60};
+                gfx_gate_check(tally, renderer_gate_texel(target, target_size, 8, 4) == renderer_gate_texel(display, size, 0, 0) &&
+                               renderer_gate_texel(target, target_size, 8 + base_size.x / 2, 4 + base_size.y / 2) == renderer_gate_texel(display, size, size.x / 2, size.y / 2),
+                               name + ": the rect shows the display texture (corner and centre)");
+                gfx_gate_check(tally, renderer_gate_texel(target, target_size, 7, 4) == marker && renderer_gate_texel(target, target_size, 8, 3) == marker &&
+                               renderer_gate_texel(target, target_size, 8 + base_size.x, 4 + base_size.y) == marker, name + ": nothing outside the rect is written");
+            }
+            settings.supersample = 1;
+            settings.display = polymer::display_transform();
         }
 
         // Custom draws and bind(): sorted positions, raster applied, frame units and samplers bound, the shadow settings uploaded

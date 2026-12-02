@@ -7,6 +7,7 @@
 
 #include "polymer-gfx-gl/gl-api.hpp"
 #include "polymer-gfx-gl/gl-gpu-timestamps.hpp"
+#include "polymer-gfx-gl/gl-post-chain.hpp"
 #include "polymer-gfx-gl/gl-render-state.hpp"
 #include "polymer-gfx-gl/gl-render-target.hpp"
 
@@ -33,17 +34,18 @@
 // - Lights: at most 4 directional and 4 point lights, and every one lights the scene. shadow_light in
 //   [-1, directional.size()), so a frame without a directional light sets -1. Only that light casts the shadow; the
 //   uploaded shadow_light is -1 when the frame is unshadowed.
-// - Targets are lazy, at render_size(): MSAA only when samples > 1, the resolve target always, the interim post target
-//   only with the tonemap pass on, the scene-colour copy on demand at 1 sample, the shadow array on the first shadowed
-//   frame. Outputs are valid until the next render() or release_targets().
+// - Targets are lazy, at render_size(): MSAA only when samples > 1, the resolve target always, the scene-colour copy on
+//   demand at 1 sample, the shadow array on the first shadowed frame, the post chain's display and ping targets.
+//   Outputs are valid until the next render() or release_targets().
 // - A draw_item's mesh must stay unchanged until render() returns. Casters are triangle meshes with
 //   item.cast_shadow && material.cast_shadows, drawn front-face culled through the cascade geometry shader.
 // - A translucent item whose material culls nothing (double-sided) is drawn twice after one bind(): back faces (cull
 //   front), then front faces (cull back). The forward material shaders shade a back face with the reversed normal.
 // - custom_draw is for meshless or full-screen passes only: render() applies its raster and calls draw(ctx) inside the
 //   scene pass, in queue order; it binds its own program and has no PerObject block of its own.
-// - Interim until PC7's display transform: with settings.tonemap enabled, post_tonemap_frag writes frame_outputs.display
-//   (gamma-encoded RGBA32F). render() draws nothing into out.framebuffer; the caller presents display itself.
+// - Post (post_chain, gl-post-chain.hpp): after the resolve, settings.hdr_passes run on the resolved colour, the display
+//   transform writes the RGBA8 display target at render size, settings.display_passes run on it, and the result is
+//   presented into out.rect of out.framebuffer: texel for texel at supersample 1, bilinear above. Nothing is cleared.
 
 namespace polymer
 {
@@ -58,28 +60,21 @@ namespace polymer
         float bias = 0.0005f;           // subtracted from the receiver's light-space depth
     };
 
-    // Interim, until PC7's display transform: post_tonemap_frag's operators (0 none, 1 Reinhard, 2 ACES Narkowicz)
-    struct tonemap_pass_settings
-    {
-        bool enabled = true;
-        float exposure = 1.f;
-        float gamma = 2.2f;
-        int32_t mode = 2;
-    };
-
     struct renderer_settings
     {
         uint32_t msaa_samples = 4;
         uint32_t supersample = 1;
         shadow_settings shadow;
-        tonemap_pass_settings tonemap;
+        display_transform display;
+        std::vector<std::shared_ptr<post_pass>> hdr_passes;
+        std::vector<std::shared_ptr<post_pass>> display_passes;
     };
 
     struct frame_outputs
     {
-        GLuint hdr = 0;                 // RGBA16F
+        GLuint hdr = 0;                 // RGBA16F, the resolved scene before the HDR passes
         GLuint depth = 0;               // D32F
-        GLuint display = 0;             // the interim RGBA32F post texture, gamma-encoded; 0 with the tonemap pass off
+        GLuint display = 0;             // RGBA8 display-encoded, after the display passes: what render() presented
         int2 render_size = {0, 0};
         float gpu_ms = 0.f;             // 0 until the first timestamp result arrives
         float cpu_ms = 0.f;
@@ -121,8 +116,6 @@ namespace polymer
         // Invariant: initialized <=> the programs, LUT, dummies, samplers and UBOs below exist
         bool initialized = false;
         gl_shader shadow_program;
-        gl_shader tonemap_program;
-        gl_mesh post_quad;              // interim, for parity: PC7 replaces it with draw_fullscreen_triangle
         gl_texture_2d dfg_lut;
         gl_texture_2d_array dummy_shadow;
         gl_texture_cube dummy_cube;
@@ -137,10 +130,10 @@ namespace polymer
 
         gl_render_target msaa;
         gl_render_target resolve;
-        gl_render_target post;
         gl_render_target scene_copy;
         gl_texture_2d_array shadow_array;
         gl_framebuffer shadow_framebuffer;
+        post_chain post;                // owns the renderer's full-screen VAO
 
         void initialize();
         void ensure_shadow_array(uint32_t resolution);
@@ -150,7 +143,7 @@ namespace polymer
         explicit pbr_renderer(const std::string & polymer_asset_dir);   // makes no GL calls
         frame_outputs render(const frame_input & frame, const renderer_settings & settings, const output_target & out);
         int2 render_size(const renderer_settings & settings, const output_target & out) const;   // int2(out.rect.z, out.rect.w) * supersample
-        void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies, samplers and UBOs stay
+        void release_targets();         // MSAA, resolve, scene-copy and post targets and the shadow array; programs, LUT, dummies, samplers and UBOs stay
     };
 }
 

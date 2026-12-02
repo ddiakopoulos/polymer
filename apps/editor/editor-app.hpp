@@ -5,7 +5,6 @@
 
 #include "polymer-app-base/wrappers/gl-gizmo.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
-#include "polymer-gfx-gl/gl-texture-view.hpp"
 #include "polymer-gfx-gl/gl-renderable-grid.hpp"
 
 #include "polymer-engine/ecs/component-pool.hpp"
@@ -59,7 +58,6 @@ struct scene_editor_app final : public polymer_app
     std::unique_ptr<gui::imgui_instance> igm;
     std::unique_ptr<material_editor_window> material_editor;
     std::unique_ptr<asset_browser_window> asset_browser;
-    std::unique_ptr<simple_texture_view> fullscreen_surface;
     std::shared_ptr<gizmo_controller> gizmo;
 
     std::unique_ptr<pbr_renderer> renderer;

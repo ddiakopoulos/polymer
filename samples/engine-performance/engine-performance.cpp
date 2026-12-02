@@ -9,7 +9,6 @@
 #include "polymer-app-base/glfw-app.hpp"
 #include "polymer-app-base/wrappers/gl-imgui.hpp"
 #include "polymer-app-base/camera-controllers.hpp"
-#include "polymer-gfx-gl/gl-texture-view.hpp"
 
 using namespace polymer;
 using namespace gui;
@@ -40,7 +39,6 @@ struct sample_engine_performance final : public polymer_app
 
     std::unique_ptr<imgui_instance> imgui;
     std::unique_ptr<gl_shader_monitor> shaderMonitor;
-    std::unique_ptr<simple_texture_view> fullscreen_surface;
 
     bool show_debug_view{ false };
     std::unique_ptr<gl_shader> boxDebugShader;
@@ -73,7 +71,6 @@ sample_engine_performance::sample_engine_performance() : polymer_app(1920, 1080,
     imgui.reset(new gui::imgui_instance(window, true));
 
     shaderMonitor.reset(new gl_shader_monitor());
-    fullscreen_surface.reset(new simple_texture_view());
 
     load_required_renderer_assets("../../assets/", *shaderMonitor);
     load_intrinsic_meshes("../../assets/");
@@ -198,7 +195,7 @@ void sample_engine_performance::on_draw()
 
     frame_input frame = gather_frame(scene, render_view_from_pose(cam.pose, projectionMatrix), visible_entity_list);
     frame.time = static_cast<float>(elapsed_s);
-    const frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});
+    const frame_outputs outputs = renderer.render(frame, settings, output_target{0, int4(0, 0, width, height)});   // presents into the window
 
     /*
     if (show_debug_view)
@@ -249,15 +246,6 @@ void sample_engine_performance::on_draw()
         boxDebugShader->unbind();
     }
     */
-
-    glUseProgram(0);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, width, height);
-    glClearColor(0.25f, 0.25f, 0.25f, 1.0f);
-    glEnable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-
-    fullscreen_surface->draw(outputs.display);
 
     ImGui::Text("%.3f ms/frame (%.1f FPS)", 1000.0f / ImGui::GetIO().Framerate, ImGui::GetIO().Framerate);
     ImGui::Checkbox("Show Debug", &show_debug_view);
