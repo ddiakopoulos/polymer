@@ -51,6 +51,10 @@ void main()
     N = normalize(calc_normal_map(v_normal, normalize(v_tangent), normalize(v_bitangent), nSample).xyz);
 #endif
 
+    // Back faces (only a double-sided material draws them) shade with the reversed normal, the shadow bias too
+    float face_sign = gl_FrontFacing ? 1.0 : -1.0;
+    N *= face_sign;
+
 #ifdef HAS_DIFFUSE_MAP
     diffuseColor *= sRGBToLinear(texture(s_diffuse, v_texcoord).rgb, DEFAULT_GAMMA); 
 #endif
@@ -82,7 +86,7 @@ void main()
             float shadowTerm = 1.0;
             const float slope_bias = 0.04;
             const float normal_bias = 0.01;
-            vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, v_normal, L);
+            vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, face_sign * v_normal, L);
             shadowTerm = cascaded_shadow(s_csmArray, biased_pos, -v_view_space_position.z, u_cascadesMatrix, u_cascadesPlane, u_shadowFilter, u_shadowBias);
             shadowVisibility = 1.0 - ((shadowTerm  * NdotL) * u_receiveShadow);
         }

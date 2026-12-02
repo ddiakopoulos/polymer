@@ -765,6 +765,15 @@ void main()
 #endif
 
     // -------------------------------------------------------------------------
+    // BACK FACES:
+    // Only a double-sided material draws them. A back face shades with the
+    // reversed normal, which reverses the whole tangent frame (a bump on the
+    // front reads as a dent from behind); the shadow bias uses it too.
+    // -------------------------------------------------------------------------
+    float face_sign = gl_FrontFacing ? 1.0 : -1.0;
+    N *= face_sign;
+
+    // -------------------------------------------------------------------------
     // ROUGHNESS MAP:
     // Typically stored in green channel of combined ORM (Occlusion/Roughness/Metallic) texture.
     // The map value multiplies the base roughness uniform.
@@ -1041,7 +1050,7 @@ void main()
         float NdotL_S = clamp(dot(v_normal, L), 0.001, 1.0);  // Using unperturbed normal for bias
         const float slope_bias = 0.04;   // Slope-dependent bias factor
         const float normal_bias = 0.01;  // Normal-offset bias factor
-        vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, v_normal, L);
+        vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, face_sign * v_normal, L);
 
         float shadowTerm = 1.0;  // 1 = not in shadow
         if (i == u_shadowLight)

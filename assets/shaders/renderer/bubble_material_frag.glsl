@@ -213,6 +213,9 @@ void main()
     }
     #endif
 
+    // The film's far wall is a back face: it shades with the reversed normal, as the inside of the film facing the viewer
+    N = gl_FrontFacing ? N : -N;
+
     float NdotV = max(dot(N, V), 0.001);
 
     // Dielectric Fresnel from IOR
