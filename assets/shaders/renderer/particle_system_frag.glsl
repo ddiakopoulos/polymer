@@ -14,7 +14,7 @@ void main()
 {
     if (u_use_alpha_mask >= 1) 
     {
-        float falloff = texture2D(s_particle_tex, v_texcoord).a;
+        float falloff = texture(s_particle_tex, v_texcoord).a;
         f_color = vec4(v_color.xyz, falloff * v_color.a);
     }
     else
