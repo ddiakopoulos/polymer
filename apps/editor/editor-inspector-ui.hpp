@@ -460,7 +460,6 @@ inline bool inspect_material_overrides(imgui_ui_context & ctx, polymer_material 
         build_imgui(ctx, "metallic_handle", pbr->metallic);
         build_imgui(ctx, "roughness_handle", pbr->roughness);
         build_imgui(ctx, "emissive_handle", pbr->emissive);
-        build_imgui(ctx, "height_handle", pbr->height);
         build_imgui(ctx, "occlusion_handle", pbr->occlusion);
         ImGui::EndDisabled();
     }

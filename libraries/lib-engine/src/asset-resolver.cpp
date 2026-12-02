@@ -58,7 +58,6 @@ void asset_resolver::resolve()
                 texture_names.push_back(pbr->metallic.name);
                 texture_names.push_back(pbr->roughness.name);
                 texture_names.push_back(pbr->emissive.name);
-                texture_names.push_back(pbr->height.name);
                 texture_names.push_back(pbr->occlusion.name);
             }
 

@@ -197,7 +197,6 @@ namespace polymer
         texture_handle metallic;
         texture_handle roughness;
         texture_handle emissive;
-        texture_handle height;
         texture_handle occlusion;
     };
 
@@ -226,7 +225,6 @@ namespace polymer
         f("metallic_handle", o.metallic);
         f("roughness_handle", o.roughness);
         f("emissive_handle", o.emissive);
-        f("height_handle", o.height);
         f("occlusion_handle", o.occlusion);
         f("program_handle", o.shader, editor_hidden{}); // hidden because shaders are tied to materials
 

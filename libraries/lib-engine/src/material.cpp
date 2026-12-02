@@ -189,7 +189,6 @@ gl_shader & polymer_pbr_standard::bind(const draw_item & item, const draw_contex
     if (compiled_shader->enabled("HAS_ROUGHNESS_MAP")) program.texture("s_roughness", unit++, roughness.get(), GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_METALNESS_MAP")) program.texture("s_metallic",  unit++, metallic.get(),  GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_EMISSIVE_MAP"))  program.texture("s_emissive",  unit++, emissive.get(),  GL_TEXTURE_2D);
-    if (compiled_shader->enabled("HAS_HEIGHT_MAP"))    program.texture("s_height",    unit++, height.get(),    GL_TEXTURE_2D);
     if (compiled_shader->enabled("HAS_OCCLUSION_MAP")) program.texture("s_occlusion", unit++, occlusion.get(), GL_TEXTURE_2D);
 
     return program;
