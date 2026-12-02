@@ -14,8 +14,6 @@ namespace polymer
     struct shadow_cascades
     {
         std::vector<float2> split_planes;
-        std::vector<float> near_planes;
-        std::vector<float> far_planes;
         std::vector<float4x4> view_matrices;
         std::vector<float4x4> proj_matrices;
         std::vector<float4x4> shadow_matrices;
@@ -99,8 +97,6 @@ namespace polymer
             out.proj_matrices.push_back(shadowProjectionMatrix);
             out.shadow_matrices.push_back(theShadowMatrix);
             out.split_planes.push_back(float2(splitNear, splitFar));
-            out.near_planes.push_back(-maxExtents.z);
-            out.far_planes.push_back(-minExtents.z);
         }
 
         return out;
