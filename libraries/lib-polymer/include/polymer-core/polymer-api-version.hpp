@@ -51,6 +51,8 @@
 //              shaders/atmosphere/atmosphere_frame_comp.glsl, read as a uniform block) and shaders/lib/atmosphere.glsl
 //              (atmosphere_frame, sun_transmittance, multiple_scattering, sky_radiance, through_air, sky_irradiance).
 //              Additive. First client: plotter sand_dunes.
-#define POLYMER_API_VERSION 15
+//          16 = colormap.hpp: get_parula_color / colormap_t::ml_parula and get_magma_color / colormap_t::mpl_magma
+//              return their own LUTs (each returned the other's data); clients that swapped the two labels drop the swap.
+#define POLYMER_API_VERSION 16
 
 #endif // end polymer_api_version_hpp

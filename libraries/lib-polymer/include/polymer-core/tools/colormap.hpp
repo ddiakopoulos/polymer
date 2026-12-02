@@ -208,7 +208,7 @@ namespace colormap
         return (1.0 - x) * double3 {1.0, 1.0, 1.0};
     }
 
-    inline double3 get_parula_color(double x)
+    inline double3 get_magma_color(double x)
     {
         constexpr double3 data[] = {
             {0.001462, 0.000466, 0.013866},
@@ -470,7 +470,7 @@ namespace colormap
         return sample(x, data, 256);
     }
 
-    inline double3 get_magma_color(double x)
+    inline double3 get_parula_color(double x)
     {
         constexpr double3 data[] = {
             {0.26711, 0.03311, 0.61882},
