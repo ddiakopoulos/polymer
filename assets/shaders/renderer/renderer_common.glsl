@@ -49,17 +49,6 @@ vec3 blend_normals_unity(vec3 geometric, vec3 detail)
     return normalize(n2.x*nBasis[0] + n2.y*nBasis[1] + n2.z*nBasis[2]);
 }
 
-// http://the-witness.net/news/2012/02/seamless-cube-map-filtering/
-vec3 fix_cube_lookup(vec3 v, float cubeSize, float lod)
-{
-    float M = max(max(abs(v.x), abs(v.y)), abs(v.z));
-    float scale = 1 - exp2(lod) / cubeSize;
-    if (abs(v.x) != M) v.x *= scale;
-    if (abs(v.y) != M) v.y *= scale;
-    if (abs(v.z) != M) v.z *= scale;
-    return v;
-}
- 
 vec3 blend_rnm(vec3 n1, vec3 n2)
 {
     vec3 t = n1.xyz*vec3( 2,  2, 2) + vec3(-1, -1,  0);

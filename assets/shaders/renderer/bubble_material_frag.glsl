@@ -228,12 +228,11 @@ void main()
     // Image-based lighting for reflection
     #ifdef USE_IMAGE_BASED_LIGHTING
     {
-        const int NUM_MIP_LEVELS = 6;
-        float mip_level = NUM_MIP_LEVELS - 1.0 + log2(roughness);
+        // The probe's own mip count; linear radiance (no decode); seamless cube filtering handles the face seams
+        float mip_level = float(textureQueryLevels(sc_radiance) - 1) + log2(roughness);
         vec3 R = reflect(-V, N);
-        vec3 cubemap_lookup = fix_cube_lookup(R, 512.0, mip_level);
 
-        vec3 radiance = sRGBToLinear(textureLod(sc_radiance, cubemap_lookup, mip_level).rgb, DEFAULT_GAMMA);
+        vec3 radiance = textureLod(sc_radiance, R, mip_level).rgb;
 
         // DFG lookup for specular with thin-film colored F0
         vec2 dfg = texture(s_dfg_lut, vec2(NdotV, roughness)).rg;
@@ -273,7 +272,7 @@ void main()
     {
         // Fallback: use irradiance for transmission approximation
         #ifdef USE_IMAGE_BASED_LIGHTING
-            vec3 irradiance = sRGBToLinear(texture(sc_irradiance, -N).rgb, DEFAULT_GAMMA);
+            vec3 irradiance = texture(sc_irradiance, -N).rgb;
             refraction_color = irradiance * u_tintColor;
         #else
             refraction_color = u_tintColor * 0.5;

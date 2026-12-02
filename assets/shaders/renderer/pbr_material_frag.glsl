@@ -945,10 +945,8 @@ void main()
         // in successive mip levels. This allows us to sample the appropriate
         // "blur" of the environment based on material roughness.
         //
-        // NUM_MIP_LEVELS corresponds to the number of mip levels in the cubemap.
-        // For a 256×256 cubemap: 9 levels (256, 128, 64, 32, 16, 8, 4, 2, 1)
-        // For a 128×128 cubemap: 8 levels
-        // For a 64×64 cubemap: 7 levels
+        // The mip count is the probe's own (textureQueryLevels): the shipped
+        // radiance probes are 256² with 7 levels (256 down to 4).
         //
         // Use perceptualRoughness directly as the LOD coordinate for linear
         // roughness response. The pre-filtered cubemap was generated with
@@ -957,10 +955,10 @@ void main()
         //
         // This gives perceptually linear roughness transitions in reflections.
         //
-        // Formula: mipLevel = perceptualRoughness * (NUM_MIP_LEVELS - 1)
+        // Formula: mipLevel = perceptualRoughness * (mip count - 1)
         // ---------------------------------------------------------------------
-        const int NUM_MIP_LEVELS = 6;
-        float mipLevel = roughness * float(NUM_MIP_LEVELS - 1);  // roughness IS perceptualRoughness here
+        float maxRadianceLod = float(textureQueryLevels(sc_radiance) - 1);
+        float mipLevel = roughness * maxRadianceLod;  // roughness IS perceptualRoughness here
 
         // ---------------------------------------------------------------------
         // REFLECTION VECTOR AND CUBEMAP LOOKUP
@@ -968,11 +966,10 @@ void main()
         // The reflection vector determines where to sample the specular cubemap.
         // R = reflect(-V, N) = 2(N·V)N - V
         //
-        // fix_cube_lookup corrects for cubemap seam issues at low mip levels
-        // by biasing the lookup direction slightly inward.
+        // Face seams at the small mips are the hardware's: pbr_renderer turns
+        // on seamless cube filtering (GL_TEXTURE_CUBE_MAP_SEAMLESS).
         // ---------------------------------------------------------------------
         vec3 R = reflect(-V, N);
-        vec3 cubemapLookup = fix_cube_lookup(R, 512, mipLevel);
 
         // ---------------------------------------------------------------------
         // DIFFUSE IRRADIANCE SAMPLING
@@ -983,9 +980,9 @@ void main()
         // Sample direction: N (surface normal)
         // This gives us the total diffuse light arriving at the surface.
         //
-        // sRGBToLinear: Cubemaps are typically stored in sRGB for precision.
+        // The probes hold linear radiance (RGBA16F): no decode.
         // ---------------------------------------------------------------------
-        vec3 irradiance = sRGBToLinear(texture(sc_irradiance, N).rgb, DEFAULT_GAMMA) * u_ambientStrength;
+        vec3 irradiance = texture(sc_irradiance, N).rgb * u_ambientStrength;
 
         // ---------------------------------------------------------------------
         // SPECULAR RADIANCE SAMPLING (LD term)
@@ -993,7 +990,7 @@ void main()
         // Sample the pre-filtered environment at the appropriate roughness level.
         // Higher mip = more blur = rougher surface appearance.
         // ---------------------------------------------------------------------
-        vec3 radiance = sRGBToLinear(textureLod(sc_radiance, cubemapLookup, mipLevel).rgb, DEFAULT_GAMMA) * u_ambientStrength;
+        vec3 radiance = textureLod(sc_radiance, R, mipLevel).rgb * u_ambientStrength;
 
         // ---------------------------------------------------------------------
         // DFG LUT LOOKUP (Split-Sum BRDF Pre-Integration)
@@ -1231,13 +1228,10 @@ void main()
         // ---------------------------------------------------------------------
         #ifdef USE_IMAGE_BASED_LIGHTING
         {
-            const int NUM_MIP_LEVELS = 6;
-
             // Clear coat reflection at its own roughness
-            float ccMipLevel = ccRoughness * float(NUM_MIP_LEVELS - 1);
+            float ccMipLevel = ccRoughness * float(textureQueryLevels(sc_radiance) - 1);
             vec3 R = reflect(-V, N);
-            vec3 ccCubemapLookup = fix_cube_lookup(R, 512, ccMipLevel);
-            vec3 ccRadiance = sRGBToLinear(textureLod(sc_radiance, ccCubemapLookup, ccMipLevel).rgb, DEFAULT_GAMMA) * u_ambientStrength;
+            vec3 ccRadiance = textureLod(sc_radiance, R, ccMipLevel).rgb * u_ambientStrength;
 
             // Clear coat DFG for IBL (use same LUT with clear coat roughness)
             vec2 ccDfg = texture(s_dfg_lut, vec2(NdotV, ccRoughness)).rg;

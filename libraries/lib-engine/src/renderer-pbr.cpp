@@ -52,6 +52,9 @@ namespace polymer
         glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &max_units);
         if (max_units < 23) throw std::runtime_error("pbr_renderer: GL_MAX_TEXTURE_IMAGE_UNITS is " + std::to_string(max_units) + ", the frame units need 23");
 
+        // The IBL lookups rely on it at the small radiance mips (no seam fix in the shaders); context state, never disabled
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
         const std::string shaders = asset_dir + "/shaders";
         shadow_program = compile_core_program("shadow program", shaders + "/renderer/shadowcascade_vert.glsl", shaders + "/renderer/shadowcascade_frag.glsl",
                                               shaders + "/renderer/shadowcascade_geom.glsl", {shaders + "/renderer"});
