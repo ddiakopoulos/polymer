@@ -766,8 +766,38 @@ void main()
     vec3 Lo_indirect_specular = vec3(0, 0, 0);// Accumulated IBL specular
     vec3 Lo_emissive = vec3(0, 0, 0);         // Accumulated emissive contribution
 
-    // Shadow calculation state
-    float shadowVisibility = 1.0; // 1 = fully lit, 0 = fully shadowed
+    // =========================================================================
+    // SECTION 7b: SHADOW VISIBILITY (Cascaded Shadow Maps)
+    // =========================================================================
+    //
+    // Only u_shadowLight (-1: none this frame) casts a shadow. Its visibility
+    //   visibility = 1 - shadow × u_shadowOpacity × u_receiveShadow
+    // (shadow: 1 = in shadow, 0 = lit) scales that light's direct terms and
+    // nothing else: its base layer and its clear-coat lobe. The other lights,
+    // the IBL and the emissive are unshadowed. A fully shadowed fragment at
+    // opacity 1 gets no light from it.
+    //
+    // CSM splits the view frustum into cascades, each with its own shadow map.
+    // This provides high-resolution shadows near the camera and acceptable
+    // resolution for distant shadows.
+    //
+    // SHADOW BIASING:
+    // Shadow acne (self-shadowing artifacts) is combated with two bias types:
+    //   - slope_bias: Scales with surface slope relative to light
+    //   - normal_bias: Pushes sample point along surface normal
+    //
+    // The biased_pos is used for shadow map lookup to prevent self-occlusion.
+    // -------------------------------------------------------------------------
+    float shadowLightVisibility = 1.0;
+    if (u_shadowLight >= 0)
+    {
+        vec3 L = normalize(u_directionalLights[u_shadowLight].direction.xyz);
+        const float slope_bias = 0.04;   // Slope-dependent bias factor
+        const float normal_bias = 0.01;  // Normal-offset bias factor
+        vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, face_sign * v_normal, L);
+        float shadowTerm = cascaded_shadow(s_csmArray, biased_pos, -v_view_space_position.z, u_cascadesMatrix, u_cascadesPlane, u_shadowFilter, u_shadowBias);
+        shadowLightVisibility = 1.0 - shadowTerm * u_shadowOpacity * u_receiveShadow;
+    }
 
     // =========================================================================
     // SECTION 8: DIRECTIONAL LIGHT EVALUATION
@@ -789,7 +819,8 @@ void main()
     //   Li     = Incident radiance (light color × intensity)
     //   N·L    = Lambert's cosine law (geometric attenuation)
     //
-    // Every directional light of the frame; only u_shadowLight casts a shadow.
+    // Every directional light of the frame; only u_shadowLight casts a shadow
+    // (its visibility from section 7b).
     // -------------------------------------------------------------------------
     for (int i = 0; i < u_activeDirectionalLights; ++i)
     {
@@ -824,44 +855,16 @@ void main()
         );
 
         // ---------------------------------------------------------------------
-        // SHADOW MAPPING (Cascaded Shadow Maps)
-        // ---------------------------------------------------------------------
-        // CSM splits the view frustum into cascades, each with its own shadow map.
-        // This provides high-resolution shadows near the camera and acceptable
-        // resolution for distant shadows.
-        //
-        // SHADOW BIASING:
-        // Shadow acne (self-shadowing artifacts) is combated with two bias types:
-        //   - slope_bias: Scales with surface slope relative to light
-        //   - normal_bias: Pushes sample point along surface normal
-        //
-        // The biased_pos is used for shadow map lookup to prevent self-occlusion.
-        // ---------------------------------------------------------------------
-        float NdotL_S = clamp(dot(v_normal, L), 0.001, 1.0);  // Using unperturbed normal for bias
-        const float slope_bias = 0.04;   // Slope-dependent bias factor
-        const float normal_bias = 0.01;  // Normal-offset bias factor
-        vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, face_sign * v_normal, L);
-
-        float shadowTerm = 1.0;  // 1 = not in shadow
-        if (i == u_shadowLight)
-        {
-            // Calculate shadow factor from CSM (1 = in shadow, 0 = lit)
-            shadowTerm = cascaded_shadow(s_csmArray, biased_pos, -v_view_space_position.z, u_cascadesMatrix, u_cascadesPlane, u_shadowFilter, u_shadowBias);
-            // Combine shadow with NdotL to fade shadows at light terminator
-            // u_shadowOpacity controls shadow darkness, u_receiveShadow is per-object flag
-            shadowVisibility = 1.0 - ((shadowTerm * NdotL) * u_shadowOpacity * u_receiveShadow);
-        }
-
-        // ---------------------------------------------------------------------
         // BRDF EVALUATION
         // ---------------------------------------------------------------------
         vec3 diffuseContrib, specContrib;
         compute_cook_torrance(data, u_directionalLights[i].color.w, diffuseContrib, specContrib);
 
-        // Apply Lambert's cosine law (NdotL) and light color
-        // BRDF × Light_color × NdotL × intensity
+        // Apply Lambert's cosine law (NdotL), light color and shadow visibility
+        // BRDF × Light_color × NdotL × intensity × visibility
         // Accumulate diffuse and specular separately for clear coat attenuation
-        vec3 lightContrib = NdotL * u_directionalLights[i].color.rgb;
+        float visibility = (i == u_shadowLight) ? shadowLightVisibility : 1.0;
+        vec3 lightContrib = NdotL * u_directionalLights[i].color.rgb * visibility;
         Lo_direct_diffuse += lightContrib * diffuseContrib;
         Lo_direct_specular += lightContrib * specContrib;
     }
@@ -1190,8 +1193,10 @@ void main()
             float LdotH = clamp(dot(L, H), 0.0, 1.0);
             float VdotH = clamp(dot(V, H), 0.0, 1.0);
 
-            // Clear coat lobe (lib/brdf.glsl): GGX x Kelemen x Schlick with F0 = 0.04, times light x NdotL x clearCoatStrength
-            Lo_clearCoat_direct += u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL * clear_coat_lobe(NdotH, LdotH, VdotH, ccAlpha, ccF0, N, H) * u_clearCoat;
+            // Clear coat lobe (lib/brdf.glsl): GGX x Kelemen x Schlick with F0 = 0.04, times light x NdotL x clearCoatStrength,
+            // shadowed like its light's base layer
+            float visibility = (i == u_shadowLight) ? shadowLightVisibility : 1.0;
+            Lo_clearCoat_direct += u_directionalLights[i].color.rgb * u_directionalLights[i].color.w * NdotL * clear_coat_lobe(NdotH, LdotH, VdotH, ccAlpha, ccF0, N, H) * u_clearCoat * visibility;
         }
 
         // =====================================================================
@@ -1266,21 +1271,21 @@ void main()
     // Combine all lighting contributions with proper modulation:
     //
     // FORMULA (with proper clear coat energy conservation):
-    //   direct = (diffuse × ccAttnDiffuse + specular × ccAttnSpecular + clearCoat) × shadow
+    //   direct = diffuse × ccAttnDiffuse + specular × ccAttnSpecular + clearCoat
     //   indirect = diffuse × ccAttnDiffuse + specular × ccAttnSpecular + clearCoat_ibl
     //   final = direct + indirect + emissive
     //
     // BREAKDOWN:
     //   1. Direct diffuse lighting
     //      - Attenuated by (1 - Fc) once (light enters through clear coat)
-    //      - Attenuated by shadows
+    //      - The shadow light's share attenuated by its visibility (section 7b)
     //
     //   2. Direct specular lighting
     //      - Attenuated by (1 - Fc)² (light enters AND exits through clear coat)
-    //      - Attenuated by shadows
+    //      - The shadow light's share attenuated by its visibility
     //
     //   3. Direct clear coat specular
-    //      - Attenuated by shadows
+    //      - The shadow light's share attenuated by its visibility
     //      - NOT attenuated by clear coat (it IS the clear coat)
     //
     //   4. Indirect diffuse (IBL)
@@ -1323,7 +1328,7 @@ void main()
                      + Lo_clearCoat_indirect;
 
     // Final composition
-    vec3 finalColor = Lo_direct * shadowVisibility
+    vec3 finalColor = Lo_direct
                     + Lo_indirect
                     + Lo_emissive;
 
