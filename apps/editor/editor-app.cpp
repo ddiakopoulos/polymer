@@ -1,6 +1,5 @@
-#include "polymer-engine/renderer/renderer-debug.hpp"
-#include "polymer-engine/renderer/renderer-util.hpp"
 #include "editor-app.hpp"
+#include "polymer-engine/renderer/renderer-util.hpp"
 #include "shader-gate.hpp"
 #include "gfx-gate.hpp"
 
@@ -65,14 +64,13 @@ scene_editor_app::scene_editor_app() : polymer_app(1920, 1080, "Polymer Scene Ed
     renderer.reset(new pbr_renderer(asset_base));
     render_settings.shadow.enabled = true;
     render_settings.shadow.resolution = 4096;
+    debug_lines.reset(new debug_draw(asset_base));
 
     the_scene.reset(true);
 
     // Load all materials from the assets directory at startup
     the_scene.resolver->add_search_path(asset_base);
     the_scene.resolver->resolve();
-
-    polymer::global_debug_mesh_manager::get()->initialize_resources(&the_scene);
 
     gizmo.reset(new gizmo_controller(&the_scene));
 
@@ -295,8 +293,6 @@ void scene_editor_app::import_scene(const std::string & path)
     {
         throw std::invalid_argument("path was empty...?");
     }
-
-    polymer::global_debug_mesh_manager::get()->initialize_resources(&the_scene);
 }
 
 void scene_editor_app::open_material_editor()
@@ -394,9 +390,6 @@ void scene_editor_app::on_draw()
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    polymer::global_debug_mesh_manager::get()->upload();
-    polymer::global_debug_mesh_manager::get()->clear();
-
     const float4x4 projectionMatrix = cam.get_projection_matrix(float(width) / float(height));
     const float4x4 viewMatrix = cam.get_view_matrix();
     const float4x4 viewProjectionMatrix = (projectionMatrix * viewMatrix);
@@ -407,6 +400,7 @@ void scene_editor_app::on_draw()
         editorProfiler.begin("gather-scene");
         frame_input frame = gather_frame(the_scene, render_view_from_pose(cam.pose, projectionMatrix));
         frame.time = static_cast<float>(frame_time_s);
+        debug_lines->submit(frame, true);
         editorProfiler.end("gather-scene");
 
         // The renderer presents into the screen framebuffer
@@ -424,6 +418,7 @@ void scene_editor_app::on_draw()
         }
         gl_check_error(__FILE__, __LINE__);
     }
+    debug_lines->clear();
 
     // Draw selected objects as wireframe by directly
     editorProfiler.begin("wireframe-rendering");

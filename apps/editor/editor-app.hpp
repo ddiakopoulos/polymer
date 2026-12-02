@@ -20,6 +20,7 @@
 #include "polymer-engine/scene.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-engine/renderer/renderer-pbr.hpp"
+#include "polymer-engine/renderer/renderer-debug.hpp"
 #include "polymer-engine/object.hpp"
 #include "polymer-engine/profiling.hpp"
 #include "polymer-engine/asset/asset-resolver.hpp"
@@ -62,6 +63,7 @@ struct scene_editor_app final : public polymer_app
 
     std::unique_ptr<pbr_renderer> renderer;
     renderer_settings render_settings;
+    std::unique_ptr<debug_draw> debug_lines;   // depth tested, submitted with every frame and cleared after it
     double frame_time_s = 0.0;
     scene the_scene;
 

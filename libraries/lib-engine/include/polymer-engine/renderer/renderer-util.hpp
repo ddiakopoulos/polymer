@@ -67,12 +67,6 @@ namespace polymer
         gl_check_error(__FILE__, __LINE__);
 
         // A missing shader file throws to the caller: an app without its renderer shaders must not start
-        // [utility] used for rendering debug meshes 
-        monitor.watch("debug-renderer",
-            base_path + "/shaders/renderer/renderer_vert.glsl",
-            base_path + "/shaders/renderer/debug_renderer_frag.glsl",
-            base_path + "/shaders/renderer");
-
         // [utility] default shader used when none are specified (shows world-space normals)
         monitor.watch("default-shader",
             base_path + "/shaders/renderer/renderer_vert.glsl",
@@ -90,12 +84,6 @@ namespace polymer
         monitor.watch("unlit-texture",
             base_path + "/shaders/renderer/renderer_vert.glsl",
             base_path + "/shaders/renderer/unlit_texture_frag.glsl",
-            base_path + "/shaders/renderer");
-
-        // [utility] used for shading the gizmo (both xr and desktop)
-        monitor.watch("unlit-vertex-color",
-            base_path + "/shaders/renderer/renderer_vert.glsl",
-            base_path + "/shaders/renderer/unlit_vertex_color_frag.glsl",
             base_path + "/shaders/renderer");
 
         // [renderer-pbr] render a procedural sky

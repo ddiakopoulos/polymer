@@ -4,168 +4,118 @@
 #define polymer_renderer_debug_hpp
 
 #include "polymer-core/math/math-core.hpp"
-#include "polymer-core/tools/procedural-mesh.hpp"
+#include "polymer-core/tools/geometry.hpp"
+#include "polymer-core/tools/oriented-bounding-box.hpp"
 
 #include "polymer-gfx-gl/gl-api.hpp"
+#include "polymer-gfx-gl/gl-mesh-util.hpp"
 
-#include "polymer-engine/scene.hpp"
+#include "polymer-engine/renderer/render-frame.hpp"
+#include "polymer-engine/renderer/unlit-material.hpp"
 
-// todo: refactor to inline shaders and make debug renderer a gl-component rather than being
-// included in polymer-engine directly
+#include <array>
+#include <cstdint>
+#include <string>
+
+// debug_draw (RENDERER_REVIEW.md §5.6): a batch of coloured world-space lines that a renderer-core client submits as
+// one overlay draw_item. Asset- and ECS-free; text stays in ImGui.
+// - line, box, obb and frustum append segments (two vertices, a vec4 colour each) to a CPU list.
+// - submit() uploads the list in place into one GL_LINES mesh and appends one item with the unlit material: overlay
+//   queue, alpha blend, no depth write, depth tested or drawn on top. The policy belongs to the batch (one material), so
+//   the last submit() before render() sets it. An empty batch appends nothing.
+// - The mesh must stay unchanged until render() returns: submit(), render(), then clear().
+// - The constructor compiles the unlit program, so a GL context must be current; a batch belongs to that context.
+// Corners: corner i of a box, an OBB or a frustum sits at local (i & 1, i & 2, i & 4) of its cube, bit set = the + side
+// (+x, +y, +z of an OBB's frame; NDC +1 of a frustum, so corners 0-3 lie on the near plane).
 
 namespace polymer
 {
-    class global_debug_mesh_manager : public singleton<global_debug_mesh_manager>
+    inline std::array<float3, 8> aabb_corners(const aabb_3d & bounds)
     {
-        friend class polymer::singleton<global_debug_mesh_manager>;
+        const float3 lo = bounds.min();
+        const float3 hi = bounds.max();
+        std::array<float3, 8> corners;
+        for (uint32_t i = 0; i < 8; ++i)
+        {
+            corners[i] = float3((i & 1) ? float(hi.x) : float(lo.x), (i & 2) ? float(hi.y) : float(lo.y), (i & 4) ? float(hi.z) : float(lo.z));
+        }
+        return corners;
+    }
 
-        scene * the_scene{ nullptr };
+    inline float3 unit_cube_corner(uint32_t i)
+    {
+        return float3((i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 1.f : -1.f);
+    }
 
-        struct Vertex { float3 position; float3 color; };
-        std::vector<Vertex> vertices;
+    inline std::array<float3, 8> obb_corners(const oriented_bounding_box & box)
+    {
+        std::array<float3, 8> corners;
+        for (uint32_t i = 0; i < 8; ++i) corners[i] = box.center + qrot(box.orientation, box.half_ext * unit_cube_corner(i));
+        return corners;
+    }
 
-        entity dbg_renderer_ent{ kInvalidEntity };
-        std::shared_ptr<polymer_procedural_material> debug_renderer_material;
+    // The world corners of the clip volume of view_proj (GL clip space, NDC z in [-1, 1])
+    inline std::array<float3, 8> frustum_corners(const float4x4 & view_proj)
+    {
+        const float4x4 inverse_view_proj = inverse(view_proj);
+        std::array<float3, 8> corners;
+        for (uint32_t i = 0; i < 8; ++i) corners[i] = transform_coord(inverse_view_proj, unit_cube_corner(i));
+        return corners;
+    }
+
+    class debug_draw
+    {
+        geometry lines;         // vertices and colors, two per segment
+        gl_mesh mesh;
+        unlit_material material;
+
+        void hexahedron(const std::array<float3, 8> & corners, const float4 & color)
+        {
+            const uint32_t edges[12][2] = {{0, 1}, {2, 3}, {4, 5}, {6, 7}, {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+            for (const uint32_t (&e)[2] : edges) line(corners[e[0]], corners[e[1]], color);
+        }
 
     public:
 
-        global_debug_mesh_manager() = default;
-
-        // Initialize debug rendering resources using the new Unity-style pattern
-        void initialize_resources(scene * the_scene)
+        explicit debug_draw(const std::string & polymer_asset_dir) : material(polymer_asset_dir)
         {
-            this->the_scene = the_scene;
-
-            debug_renderer_material = std::make_shared<polymer_procedural_material>();
-            debug_renderer_material->shader = shader_handle("debug-renderer");
-            debug_renderer_material->cast_shadows = false;
-            the_scene->mat_library->register_material("debug-renderer-material", debug_renderer_material);
-
-            // Create debug renderer entity using the new pattern
-            base_object debug_obj("debug-renderer");
-            debug_obj.add_component(transform_component(transform(float3(0, 0, 0)), float3(1.f, 1.f, 1.f)));
-
-            material_component mat_c(material_handle("debug-renderer-material"));
-            mat_c.cast_shadow = false;
-            mat_c.receive_shadow = false;
-            debug_obj.add_component(mat_c);
-
-            debug_obj.add_component(mesh_component(gpu_mesh_handle("debug-renderer")));
-
-            base_object & created = the_scene->instantiate(std::move(debug_obj));
-            dbg_renderer_ent = created.get_entity();
+            material.queue = render_queue::overlay;
+            material.raster.blend = blend_mode::alpha;
+            material.raster.depth_write = false;
+            mesh.set_non_indexed(GL_LINES);
         }
 
-        void clear() { vertices.clear(); }
-
-        // World-space
-        void draw_line(const float3 & world_from, const float3 & world_to, const float3 color = float3(1, 1, 1))
+        void line(const float3 & a, const float3 & b, const float4 & color)
         {
-            vertices.push_back({ world_from, color });
-            vertices.push_back({ world_to, color });
+            lines.vertices.push_back(a);
+            lines.vertices.push_back(b);
+            lines.colors.push_back(color);
+            lines.colors.push_back(color);
         }
 
-        void draw_line(const transform & local_to_world, const float3 & from, const float3 & to, const float3 color = float3(1, 1, 1))
+        void box(const aabb_3d & bounds, const float4 & color) { hexahedron(aabb_corners(bounds), color); }
+        void obb(const oriented_bounding_box & box, const float4 & color) { hexahedron(obb_corners(box), color); }
+        void frustum(const float4x4 & view_proj, const float4 & color) { hexahedron(frustum_corners(view_proj), color); }
+
+        void submit(frame_input & frame, bool depth_tested)
         {
-            vertices.push_back({ local_to_world.transform_coord(from), color });
-            vertices.push_back({ local_to_world.transform_coord(to), color });
+            if (lines.vertices.empty()) return;
+            update_mesh_from_geometry(mesh, lines, GL_DYNAMIC_DRAW);
+            material.raster.depth_test = depth_tested;
+            draw_item item(mesh, material);
+            item.cast_shadow = false;
+            item.receive_shadow = false;
+            frame.items.push_back(item);
         }
 
-        void draw_box(const transform & local_to_world, const aabb_3d & local_bounds, const float3 color = float3(1, 1, 1))
+        void clear()
         {
-            auto unit_cube = make_cube(local_bounds.size() * 0.5f);
-
-            for (auto & v : unit_cube.vertices)
-            {
-                //v *= ; // / 2.f; // scale
-                auto tV = local_to_world.transform_coord(v); // translate
-                vertices.push_back({ tV, color });
-            }
+            lines.vertices.clear();
+            lines.colors.clear();
         }
 
-        void draw_sphere(const transform & local_to_world, const float scale = 1.f, const float3 color = float3(1, 1, 1))
-        {
-            auto make_wireframe_sphere = [this, scale, local_to_world]()
-            {
-                geometry g;
-                const float dr = to_radians(360.0f / 90.f);
-
-                for (float r = 0.f; r < POLYMER_TAU; r += dr) 
-                {
-                    float sin_r0 = std::sin(r);
-                    float cos_r0 = std::cos(r);
-                    float sin_r1 = std::sin(r + dr);
-                    float cos_r1 = std::cos(r + dr);
-
-                    float3 v0_x(0.0f, sin_r0 * scale, cos_r0 * scale);
-                    float3 v1_x(0.0f, sin_r1 * scale, cos_r1 * scale);
-                    float3 v0_y(sin_r0 * scale, 0.0f, cos_r0 * scale);
-                    float3 v1_y(sin_r1 * scale, 0.0f, cos_r1 * scale);
-                    float3 v0_z(sin_r0 * scale, cos_r0 * scale, 0.0f);
-                    float3 v1_z(sin_r1 * scale, cos_r1 * scale, 0.0f);
-
-                    g.vertices.push_back(float3(v0_x.x, v0_x.y, v0_x.z)); 
-                    g.vertices.push_back(float3(v1_x.x, v1_x.y, v1_x.z));
-                    g.vertices.push_back(float3(v0_y.x, v0_y.y, v0_y.z)); 
-                    g.vertices.push_back(float3(v1_y.x, v1_y.y, v1_y.z));
-                    g.vertices.push_back(float3(v0_z.x, v0_z.y, v0_z.z)); 
-                    g.vertices.push_back(float3(v1_z.x, v1_z.y, v1_z.z));
-                }
-
-                return g;
-            };
-
-            auto unit_sphere = make_wireframe_sphere();
-
-            for (auto & v : unit_sphere.vertices)
-            {
-                auto tV = local_to_world.transform_coord(v);
-                vertices.push_back({ tV, color });
-            }
-        }
-
-        void draw_axis(const transform & local_to_world, const float3 scale = float3(1, 1, 1))
-        {
-            auto axis = make_axis();
-
-            for (int i = 0; i < axis.vertices.size(); ++i)
-            {
-                auto v = axis.vertices[i] * scale;
-                v = local_to_world.transform_coord(v);
-                vertices.push_back({ v, axis.colors[i].xyz });
-            }
-        }
-
-        void draw_obb()
-        {
-            // todo
-        }
-
-        void draw_frustum()
-        {
-            // todo
-        }
-
-        void draw_text()
-        {
-            // todo
-        }
-
-        void upload()
-        {
-            auto & debug_renderer_mesh = gpu_mesh_handle("debug-renderer").get();
-            debug_renderer_mesh.set_vertices(vertices.size(), vertices.data(), GL_STREAM_DRAW);
-            debug_renderer_mesh.set_attribute(0, &Vertex::position);
-            debug_renderer_mesh.set_attribute(2, &Vertex::color);
-            debug_renderer_mesh.set_non_indexed(GL_LINES);
-        }
-
-        entity get_entity() const { return dbg_renderer_ent; }
+        size_t segment_count() const { return lines.vertices.size() / 2; }
     };
-
-    // Implement singleton
-    template<> global_debug_mesh_manager * polymer::singleton<global_debug_mesh_manager>::single = nullptr;
-
-} // end namespace polymer
+}
 
 #endif // end polymer_renderer_debug_hpp

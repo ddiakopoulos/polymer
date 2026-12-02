@@ -5,6 +5,8 @@
 
 #include "polymer-engine/renderer/renderer-pbr.hpp"
 #include "polymer-engine/renderer/frame-uniforms.hpp"
+#include "polymer-engine/renderer/renderer-debug.hpp"
+#include "polymer-engine/renderer/unlit-material.hpp"
 #include "polymer-engine/scene-render.hpp"
 #include "polymer-gfx-gl/gl-mesh-util.hpp"
 #include "polymer-gfx-gl/gl-shader-assembly.hpp"
@@ -26,6 +28,7 @@
 // double-sided translucent order, a front-facing and a back-facing triangle at z = 0.25 and -0.25.
 // renderer_gate_uniform_blocks compares renderer_bindings.glsl's blocks with frame-uniforms.hpp (pc4-plan.md S12).
 // renderer_gate_gather checks gather_frame on the imported pc4-materials fixture.
+// renderer_gate_debug_draw checks unlit_material and debug_draw (PC5) with its own renderer and scene.
 
 // GL state read inside a material's bind() or a custom draw's callback
 struct renderer_gate_observation
@@ -405,6 +408,179 @@ inline polymer::render_view renderer_gate_view(float aspect)
     view.far_clip = 10.f;
     view.projection = polymer::make_projection_matrix(1.f, aspect, view.near_clip, view.far_clip);
     return view;
+}
+
+// The world point that renderer_gate_view projects to window (wx, wy) of a 64x48 view, at the depth of world z on the view axis
+inline float3 renderer_gate_unproject(const polymer::render_view & view, float wx, float wy, float world_z)
+{
+    const float4x4 view_proj = view.projection * view.view;
+    const float ndc_z = static_cast<float>(polymer::transform_coord(view_proj, float3(0.f, 0.f, world_z)).z);
+    return polymer::transform_coord(inverse(view_proj), float3(2.f * wx / 64.f - 1.f, 2.f * wy / 48.f - 1.f, ndc_z));
+}
+
+inline bool renderer_gate_close(const float3 & a, const float3 & b, float tolerance) { return length(a - b) <= tolerance; }
+
+// Within half an 8-bit step per channel. A colour that passes through a varying is not exact: on the RTX 5080 a constant
+// varying of 1.0 reaches the fragment stage as 1 - 2^-11 (measured on lines, points and triangles; a uniform arrives exact).
+inline bool renderer_gate_near(const float4 & a, const float4 & b) { return maxelem(abs(a - b)) <= 1.f / 512.f; }
+
+inline uint32_t renderer_gate_count(const std::vector<float> & texels, const float4 & color)
+{
+    uint32_t n = 0;
+    for (size_t i = 0; i + 3 < texels.size(); i += 4) if (renderer_gate_near(float4(texels[i], texels[i + 1], texels[i + 2], texels[i + 3]), color)) ++n;
+    return n;
+}
+
+// Columns x0..x1 of window row 24 all hold the colour (renderer_gate_near)
+inline bool renderer_gate_row_is(const std::vector<float> & texels, const int2 & size, int x0, int x1, const float4 & color)
+{
+    for (int x = x0; x <= x1; ++x) if (!renderer_gate_near(renderer_gate_texel(texels, size, x, 24), color)) return false;
+    return true;
+}
+
+// unlit_material and debug_draw (PC5): the corner functions and the batch on the CPU, then readbacks at 1 sample through
+// renderer_gate_view at 64x48. The backdrop quad lies at z = -1 and an occluder quad over the left half of the view at
+// z = 0; the debug line runs along window row 24 (through pixel centres) at z = -0.5, between them; the point sits on the
+// pixel centre (32.5, 24.5) at z = 0.5 with size 9, so it covers columns 28-36 of rows 20-28.
+inline void renderer_gate_debug_draw(gfx_gate_tally & tally, const std::string & asset_dir)
+{
+    {
+        const std::array<float3, 8> c = polymer::aabb_corners(polymer::aabb_3d(float3(1.f, 2.f, 3.f), float3(2.f, 4.f, 7.f)));
+        float3 sum = {0.f, 0.f, 0.f};
+        for (const float3 & p : c) sum += p;
+        gfx_gate_check(tally, c[0] == float3(1.f, 2.f, 3.f) && c[1] == float3(2.f, 2.f, 3.f) && c[2] == float3(1.f, 4.f, 3.f) && c[4] == float3(1.f, 2.f, 7.f) && c[7] == float3(2.f, 4.f, 7.f),
+                       "debug_draw: aabb corner i takes the max on the axes of bits 0-2 of i");
+        gfx_gate_check(tally, sum / 8.f == float3(1.5f, 3.f, 5.f), "debug_draw: a box's corners centre on the bounds centre (the old draw_box drew around the origin)");
+    }
+    {
+        // A quarter turn about z takes local +x to +y and local +y to -x
+        const polymer::oriented_bounding_box box(float3(1.f, 2.f, 3.f), float3(1.f, 2.f, 3.f), polymer::make_rotation_quat_axis_angle({0.f, 0.f, 1.f}, static_cast<float>(POLYMER_PI) * 0.5f));
+        const std::array<float3, 8> c = polymer::obb_corners(box);
+        gfx_gate_check(tally, renderer_gate_close(c[0], float3(3.f, 1.f, 0.f), 1e-5f) && renderer_gate_close(c[7], float3(-1.f, 3.f, 6.f), 1e-5f), "debug_draw: obb corners turn with the orientation about the centre");
+    }
+    {
+        // An eye at (1, 2, 3) looking down -z: vfov 1, aspect 2, near 0.5, far 8
+        const float t = std::tan(0.5f);
+        const float3 eye = {1.f, 2.f, 3.f};
+        const std::array<float3, 8> c = polymer::frustum_corners(polymer::make_projection_matrix(1.f, 2.f, 0.5f, 8.f) * polymer::make_translation_matrix(-eye));
+        gfx_gate_check(tally, renderer_gate_close(c[0], eye + float3(-0.5f * t * 2.f, -0.5f * t, -0.5f), 1e-4f) && renderer_gate_close(c[7], eye + float3(8.f * t * 2.f, 8.f * t, -8.f), 1e-3f),
+                       "debug_draw: frustum corners 0 and 7 are the near bottom left and the far top right of the view volume");
+    }
+
+    try
+    {
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+
+        const int2 size = {64, 48};
+        const std::string renderer_dir = asset_dir + "/shaders/renderer";
+        const std::string vertex = assemble_shader_source({renderer_dir + "/renderer_vert.glsl"}, {renderer_dir}, {}).text;
+        const std::string constant_fragment = "#version 450\nuniform vec4 u_color;\nout vec4 f_color;\nvoid main() { f_color = u_color; }\n";
+        const float4 backdrop_color = {0.25f, 0.5f, 0.75f, 1.f};
+        const float4 occluder_color = {0.5f, 0.25f, 0.f, 1.f};
+        const float4 line_color = {1.f, 0.5f, 0.25f, 1.f};
+
+        renderer_gate_material backdrop;
+        backdrop.id = "backdrop";
+        backdrop.program = gl_shader(vertex, constant_fragment);
+        backdrop.color = backdrop_color;
+
+        renderer_gate_material occluder;
+        occluder.id = "occluder";
+        occluder.program = gl_shader(vertex, constant_fragment);
+        occluder.color = occluder_color;
+
+        polymer::geometry quad_geometry;
+        quad_geometry.vertices = {{-10.f, -10.f, -1.f}, {10.f, -10.f, -1.f}, {10.f, 10.f, -1.f}, {-10.f, 10.f, -1.f}};
+        quad_geometry.faces = {{0, 1, 2}, {0, 2, 3}};
+        gl_mesh quad = polymer::make_mesh_from_geometry(quad_geometry);
+
+        polymer::geometry half_geometry;
+        half_geometry.vertices = {{-10.f, -10.f, 0.f}, {0.f, -10.f, 0.f}, {0.f, 10.f, 0.f}, {-10.f, 10.f, 0.f}};
+        half_geometry.faces = {{0, 1, 2}, {0, 2, 3}};
+        gl_mesh half = polymer::make_mesh_from_geometry(half_geometry);
+
+        polymer::frame_input base;
+        base.view = renderer_gate_view(static_cast<float>(size.x) / static_cast<float>(size.y));
+        base.lights.shadow_light = -1;
+        base.items.emplace_back(quad, backdrop);
+        base.items.emplace_back(half, occluder);
+
+        polymer::pbr_renderer renderer(asset_dir);
+        polymer::renderer_settings settings;
+        settings.msaa_samples = 1;
+        polymer::output_target out;
+        out.rect = int4(0, 0, size.x, size.y);
+
+        polymer::debug_draw batch(asset_dir);
+        const float3 left = renderer_gate_unproject(base.view, -32.f, 24.5f, -0.5f);
+        const float3 right = renderer_gate_unproject(base.view, 96.f, 24.5f, -0.5f);
+
+        polymer::frame_input empty = base;
+        batch.submit(empty, true);
+        gfx_gate_check(tally, empty.items.size() == base.items.size(), "debug_draw: an empty batch submits nothing");
+
+        renderer_gate_no_gl_error();
+        batch.line(left, right, line_color);
+        polymer::frame_input tested = base;
+        batch.submit(tested, true);
+        gfx_gate_check(tally, tested.items.size() == base.items.size() + 1 && !tested.items.back().cast_shadow && tested.items.back().material.get().queue == polymer::render_queue::overlay,
+                       "debug_draw: a batch submits one overlay item that casts no shadow");
+        std::vector<float> texels = gfx_gate_read_color(renderer.render(tested, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_row_is(texels, size, 33, 62, line_color) && renderer_gate_row_is(texels, size, 1, 30, occluder_color),
+                       "debug_draw: depth tested, the line shows over the backdrop and hides behind the occluder");
+
+        polymer::frame_input on_top = base;
+        batch.submit(on_top, false);
+        texels = gfx_gate_read_color(renderer.render(on_top, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_row_is(texels, size, 1, 62, line_color), "debug_draw: on top, the line crosses the occluder");
+        gfx_gate_check(tally, renderer_gate_texel(texels, size, 48, 20) == backdrop_color && renderer_gate_texel(texels, size, 16, 20) == occluder_color, "debug_draw: the line covers its own row only");
+
+        batch.clear();
+        batch.line(left, right, float4(1.f, 0.5f, 0.25f, 0.5f));
+        polymer::frame_input blended = base;
+        batch.submit(blended, true);
+        texels = gfx_gate_read_color(renderer.render(blended, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_near(renderer_gate_texel(texels, size, 48, 24), float4(0.625f, 0.5f, 0.5f, 0.75f)), "debug_draw: the overlay blends by vertex alpha (0.5 over the backdrop)");
+
+        batch.clear();
+        std::vector<size_t> counts;
+        batch.box(polymer::aabb_3d(float3(0.f, 0.f, 0.f), float3(1.f, 1.f, 1.f)), line_color);
+        counts.push_back(batch.segment_count());
+        batch.obb(polymer::oriented_bounding_box(), line_color);
+        counts.push_back(batch.segment_count());
+        batch.frustum(base.view.projection * base.view.view, line_color);
+        counts.push_back(batch.segment_count());
+        batch.clear();
+        counts.push_back(batch.segment_count());
+        gfx_gate_check(tally, counts == std::vector<size_t>({12, 24, 36, 0}), "debug_draw: box, obb and frustum append 12 segments each; clear() empties the batch");
+
+        polymer::unlit_material points(asset_dir);
+        points.point_size = 9.f;
+        polymer::geometry point_geometry;
+        point_geometry.vertices = {renderer_gate_unproject(base.view, 32.5f, 24.5f, 0.5f)};
+        point_geometry.colors = {float4(0.25f, 0.5f, 1.f, 1.f)};
+        gl_mesh point_mesh = polymer::make_mesh_from_geometry(point_geometry);
+        point_mesh.set_non_indexed(GL_POINTS);
+        polymer::frame_input with_point = base;
+        with_point.items.emplace_back(point_mesh, points);
+        with_point.items.back().color = float4(1.f, 0.5f, 0.5f, 1.f);
+
+        const float4 point_color = {0.25f, 0.25f, 0.5f, 1.f};
+        texels = gfx_gate_read_color(renderer.render(with_point, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_count(texels, point_color) == 81 && renderer_gate_near(renderer_gate_texel(texels, size, 28, 20), point_color) && renderer_gate_near(renderer_gate_texel(texels, size, 36, 28), point_color),
+                       "unlit: a point of size 9 covers 9 x 9 pixels in vertex colour x item colour");
+
+        points.vertex_color = false;
+        texels = gfx_gate_read_color(renderer.render(with_point, settings, out).hdr, size.x * size.y);
+        gfx_gate_check(tally, renderer_gate_count(texels, with_point.items.back().color) == 81 && renderer_gate_texel(texels, size, 32, 24) == with_point.items.back().color,
+                       "unlit: vertex_color false draws the item colour, exactly");
+        gfx_gate_check(tally, renderer_gate_no_gl_error(), "debug_draw and unlit: no GL error");
+    }
+    catch (const std::exception & e)
+    {
+        gfx_gate_check(tally, false, std::string("debug_draw: ") + e.what());
+    }
 }
 
 inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_dir)
@@ -835,6 +1011,8 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
     {
         gfx_gate_check(tally, false, std::string("renderer: ") + e.what());
     }
+
+    renderer_gate_debug_draw(tally, asset_dir);
 }
 
 // The indices of the items gather_frame made for an entity: its mesh, at world pose * local scale

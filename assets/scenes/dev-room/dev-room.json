@@ -336,41 +336,6 @@
             "parent": ""
         }
     },
-    "d0000014-0000-0000-0000-000000000014": {
-        "@identifier_component": {
-            "id": "debug_renderer-14"
-        },
-        "@local_transform_component": {
-            "local_pose": {
-                "orientation": {
-                    "w": 1.0,
-                    "x": 0.0,
-                    "y": 0.0,
-                    "z": 0.0
-                },
-                "position": {
-                    "x": 0.0,
-                    "y": 0.0,
-                    "z": 0.0
-                }
-            },
-            "local_scale": {
-                "x": 1.0,
-                "y": 1.0,
-                "z": 1.0
-            },
-            "parent": ""
-        },
-        "@material_component": {
-            "cast_shadow": false,
-            "material_handle": "debug-renderer-material",
-            "receive_shadow": false,
-            "uniform_overrides": null
-        },
-        "@mesh_component": {
-            "gpu_mesh_handle": "debug-renderer"
-        }
-    },
     "d0000015-0000-0000-0000-000000000015": {
         "@geometry_component": {
             "cpu_mesh_handle": "dome",

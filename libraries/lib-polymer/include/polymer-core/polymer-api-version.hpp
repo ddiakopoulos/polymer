@@ -32,6 +32,10 @@
 //              is an HDR post_pass without exposure, gamma or tonemap; gl-post-processing.hpp (gl_effect_composer,
 //              gl_post_pass) removed; renderer_settings.display / hdr_passes / display_passes replace .tonemap and render()
 //              presents into out.rect.
-#define POLYMER_API_VERSION 10
+//          11 = renderer/unlit-material.hpp (unlit_material: vec4 vertex colour x item colour, point_size; renderer/unlit_vert.glsl,
+//              unlit_frag.glsl); renderer-debug.hpp is the ECS-free debug_draw batch (line, box, obb, frustum, submit, clear;
+//              aabb_corners, obb_corners, frustum_corners): global_debug_mesh_manager, the debug-renderer and unlit-vertex-color
+//              programs and their shaders are removed.
+#define POLYMER_API_VERSION 11
 
 #endif // end polymer_api_version_hpp
