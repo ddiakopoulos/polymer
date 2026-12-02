@@ -5,7 +5,6 @@
 #define INV_PI 1.0 / PI
 #define RCP_4PI 1.0 / (4 * PI)
 #define DEFAULT_GAMMA 2.2
-#define TWO_CASCADES // fixme: cascaded_shadows.glsl needs it in define-free variants; NUM_CASCADES is 2 (renderer_bindings.glsl)
 
 #include "renderer_bindings.glsl"
 

@@ -1,6 +1,6 @@
 #include "renderer_common.glsl"
 #include "colorspace_conversions.glsl"
-#include "cascaded_shadows.glsl"
+#include "lib/shadow.glsl"
 
 in vec3 v_world_position;
 in vec3 v_view_space_position;
@@ -77,18 +77,15 @@ void main()
         diffuseContrib += irradiance * lambert_diffuse(diffuseColor);
         specContrib += irradiance * blinn_phong_specular(NdotH, LdotH, u_specularColor, u_specularShininess) * u_specularStrength;
 
-        #ifdef ENABLE_SHADOWS
         if (i == u_shadowLight)
         {
             float shadowTerm = 1.0;
-            vec3 debugShadowColor;
             const float slope_bias = 0.04;
             const float normal_bias = 0.01;
             vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, v_normal, L);
-            shadowTerm = calculate_csm_coefficient(s_csmArray, biased_pos, v_view_space_position, u_cascadesMatrix, u_cascadesPlane, debugShadowColor);
+            shadowTerm = cascaded_shadow(s_csmArray, biased_pos, -v_view_space_position.z, u_cascadesMatrix, u_cascadesPlane, u_shadowFilter, u_shadowBias);
             shadowVisibility = 1.0 - ((shadowTerm  * NdotL) * u_receiveShadow);
         }
-        #endif
 
         Lo += diffuseContrib + specContrib;
     }

@@ -41,6 +41,9 @@ namespace polymer
         // Watch vertex and fragment with #includes resolved in include_path
         void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::string & include_path);
 
+        // Watch vertex and fragment with #includes resolved in include_dirs (the first hit wins)
+        void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::vector<std::string> & include_dirs);
+
         // Watch vertex and fragment and geometry with #includes resolved in include_path
         void watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::string & geom_path, const std::string & include_path);
     };

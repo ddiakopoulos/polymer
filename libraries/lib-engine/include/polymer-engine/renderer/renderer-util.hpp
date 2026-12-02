@@ -114,13 +114,13 @@ namespace polymer
         monitor.watch("phong-forward-lighting",
             base_path + "/shaders/renderer/renderer_vert.glsl",
             base_path + "/shaders/renderer/phong_material_frag.glsl",
-            base_path + "/shaders/renderer");
+            std::vector<std::string>{base_path + "/shaders/renderer", base_path + "/shaders"});   // lib/shadow.glsl
 
         // [renderer-pbr] standard gLTF 2.0-style PBR forward model
         monitor.watch("pbr-forward-lighting",
             base_path + "/shaders/renderer/renderer_vert.glsl",
             base_path + "/shaders/renderer/pbr_material_frag.glsl",
-            base_path + "/shaders/renderer");
+            std::vector<std::string>{base_path + "/shaders/renderer", base_path + "/shaders"});   // lib/shadow.glsl
 
         // [renderer-pbr] thin-walled bubble material with iridescence
         monitor.watch("bubble-forward-lighting",

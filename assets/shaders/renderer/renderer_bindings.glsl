@@ -30,8 +30,8 @@ layout(binding = 0, std140) uniform PerFrame
     int u_activeDirectionalLights;
     int u_activePointLights;
     int u_shadowLight;                          // the directional light with this frame's shadow map; -1 = none
-    int u_shadowFilter;
-    float u_shadowBias;
+    int u_shadowFilter;                         // 0 hard, 1 PCF 3x3 (lib/shadow.glsl)
+    float u_shadowBias;                         // subtracted from the receiver's light-space depth
     float u_time;
     vec2 resolution;
     vec2 invResolution;
@@ -57,7 +57,8 @@ layout(binding = 2, std140) uniform PerObject
     float u_receiveShadow;
 };
 
-layout(binding = 16) uniform sampler2DArray s_csmArray;
+layout(binding = 16) uniform sampler2DArrayShadow s_csmArray;    // compare sampler: LEQUAL, LINEAR, border 1
+layout(binding = 17) uniform sampler2DArray s_shadowDepth;       // the same array, raw depth: NEAREST, CLAMP_TO_EDGE
 layout(binding = 18) uniform samplerCube sc_irradiance;
 layout(binding = 19) uniform samplerCube sc_radiance;
 layout(binding = 20) uniform sampler2D s_dfg_lut;

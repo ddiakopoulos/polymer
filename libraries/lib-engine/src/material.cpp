@@ -127,11 +127,6 @@ void polymer_blinn_phong_standard::resolve_variants()
 {
     std::vector<std::string> processed_defines;
 
-    // Required Features
-    processed_defines.push_back("ENABLE_SHADOWS");
-    processed_defines.push_back("TWO_CASCADES");
-    processed_defines.push_back("USE_PCF_3X3");
-
     // Material slots
     if (diffuse.assigned()) processed_defines.push_back("HAS_DIFFUSE_MAP");
     if (normal.assigned()) processed_defines.push_back("HAS_NORMAL_MAP");
@@ -186,9 +181,6 @@ void polymer_pbr_standard::resolve_variants()
     std::vector<std::string> processed_defines;
 
     // Required Features
-    processed_defines.push_back("ENABLE_SHADOWS");
-    processed_defines.push_back("TWO_CASCADES");
-    processed_defines.push_back("USE_PCF_3X3");
     processed_defines.push_back("USE_IMAGE_BASED_LIGHTING");
 
     // Material slots

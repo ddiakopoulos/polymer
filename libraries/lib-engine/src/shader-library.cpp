@@ -19,6 +19,11 @@ void gl_shader_monitor::watch(const std::string & name, const std::string & vert
     add(name, std::make_shared<gl_shader_asset>(name, vert_path, frag_path, "", std::vector<std::string>{include_path}));
 }
 
+void gl_shader_monitor::watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::vector<std::string> & include_dirs)
+{
+    add(name, std::make_shared<gl_shader_asset>(name, vert_path, frag_path, "", include_dirs));
+}
+
 void gl_shader_monitor::watch(const std::string & name, const std::string & vert_path, const std::string & frag_path, const std::string & geom_path, const std::string & include_path)
 {
     add(name, std::make_shared<gl_shader_asset>(name, vert_path, frag_path, geom_path, std::vector<std::string>{include_path}));

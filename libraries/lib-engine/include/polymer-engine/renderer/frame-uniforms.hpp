@@ -41,8 +41,8 @@ namespace polymer
                 int32_t directional_count;
                 int32_t point_count;
                 int32_t shadow_light;                       // the directional light with this frame's shadow map; -1 = none
-                int32_t shadow_filter;                      // not read until PC6's shader half
-                float shadow_bias;                          // not read until PC6's shader half
+                int32_t shadow_filter;                      // shadow_filter (renderer-core.hpp): 0 hard, 1 PCF 3x3
+                float shadow_bias;                          // subtracted from the receiver's light-space depth
                 float time;
                 float2 render_size;
                 float2 inv_render_size;

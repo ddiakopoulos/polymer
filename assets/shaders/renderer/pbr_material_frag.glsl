@@ -51,7 +51,7 @@
 
 #include "renderer_common.glsl"
 #include "colorspace_conversions.glsl"
-#include "cascaded_shadows.glsl"
+#include "lib/shadow.glsl"
 
 ////////////////////////////////////////////////////////////////////////////////
 // VERTEX SHADER INPUTS (Interpolated)
@@ -968,7 +968,6 @@ void main()
     vec3 Lo_emissive = vec3(0, 0, 0);         // Accumulated emissive contribution
 
     // Shadow calculation state
-    vec3 debugShadowColor;       // Debug visualization for CSM cascade selection
     float shadowVisibility = 1.0; // 1 = fully lit, 0 = fully shadowed
 
     // =========================================================================
@@ -1045,16 +1044,14 @@ void main()
         vec3 biased_pos = get_biased_position(v_world_position, slope_bias, normal_bias, v_normal, L);
 
         float shadowTerm = 1.0;  // 1 = not in shadow
-        #ifdef ENABLE_SHADOWS
         if (i == u_shadowLight)
         {
-            // Calculate shadow factor from CSM (0 = in shadow, 1 = lit)
-            shadowTerm = calculate_csm_coefficient(s_csmArray, biased_pos, v_view_space_position, u_cascadesMatrix, u_cascadesPlane, debugShadowColor);
+            // Calculate shadow factor from CSM (1 = in shadow, 0 = lit)
+            shadowTerm = cascaded_shadow(s_csmArray, biased_pos, -v_view_space_position.z, u_cascadesMatrix, u_cascadesPlane, u_shadowFilter, u_shadowBias);
             // Combine shadow with NdotL to fade shadows at light terminator
             // u_shadowOpacity controls shadow darkness, u_receiveShadow is per-object flag
             shadowVisibility = 1.0 - ((shadowTerm * NdotL) * u_shadowOpacity * u_receiveShadow);
         }
-        #endif
 
         // ---------------------------------------------------------------------
         // BRDF EVALUATION

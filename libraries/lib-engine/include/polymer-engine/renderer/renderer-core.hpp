@@ -26,8 +26,9 @@
 // - GL state: render() snapshots the caller's state on entry and restores it on exit (gl_state_snapshot, §5.4), then
 //   binds sampler 0 on units 0-22. Textures on units 1-22 and UBO bindings 0-2 are clobbered. Inside, every pass sets
 //   all the state it reads; GL_FRAMEBUFFER_SRGB is never touched.
-// - Texture units: materials 0-15; frame 16 shadow array, 17 shadow array (raw depth at S13), 18 irradiance,
-//   19 radiance, 20 DFG LUT, 21 scene colour, 22 scene depth, with 1x1 dummies (depth dummies hold 1.0). The shaders
+// - Texture units: materials 0-15; frame 16 shadow array through a compare sampler (LEQUAL, LINEAR, CLAMP_TO_BORDER,
+//   border 1), 17 the same array raw (NEAREST, CLAMP_TO_EDGE), 18 irradiance, 19 radiance, 20 DFG LUT, 21 scene colour,
+//   22 scene depth, with 1x1 dummies (depth dummies hold 1.0; the dummy array takes the same samplers). The shaders
 //   declare them with layout(binding) in renderer_bindings.glsl.
 // - Lights: at most 4 directional and 4 point lights, and every one lights the scene. shadow_light in
 //   [-1, directional.size()), so a frame without a directional light sets -1. Only that light casts the shadow; the
@@ -43,11 +44,15 @@ namespace polymer
 {
     namespace next
     {
+        enum class shadow_filter : uint32_t { hard, pcf3x3 };     // lib/shadow.glsl; each tap is a hardware 2x2 PCF
+
         struct shadow_settings
         {
             bool enabled = false;
             uint32_t resolution = 2048;
             float split_lambda = 0.095f;
+            shadow_filter filter = shadow_filter::pcf3x3;
+            float bias = 0.0005f;           // subtracted from the receiver's light-space depth
         };
 
         // Interim, until PC7's display transform: post_tonemap_frag's operators (0 none, 1 Reinhard, 2 ACES Narkowicz)
@@ -110,7 +115,7 @@ namespace polymer
         {
             std::string asset_dir;
 
-            // Invariant: initialized <=> the programs, LUT, dummies and UBOs below exist
+            // Invariant: initialized <=> the programs, LUT, dummies, samplers and UBOs below exist
             bool initialized = false;
             gl_shader shadow_program;
             gl_shader tonemap_program;
@@ -120,6 +125,8 @@ namespace polymer
             gl_texture_cube dummy_cube;
             gl_texture_2d dummy_color;
             gl_texture_2d dummy_depth;
+            gl_sampler shadow_compare_sampler;  // unit 16
+            gl_sampler shadow_depth_sampler;    // unit 17
             gl_buffer frame_ubo;            // frame_uniforms::per_frame, per_view and per_object
             gl_buffer view_ubo;
             gl_buffer object_ubo;
@@ -140,7 +147,7 @@ namespace polymer
             explicit pbr_renderer(const std::string & polymer_asset_dir);   // makes no GL calls
             frame_outputs render(const frame_input & frame, const renderer_settings & settings, const output_target & out);
             int2 render_size(const renderer_settings & settings, const output_target & out) const;   // int2(out.rect.z, out.rect.w) * supersample
-            void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies and UBOs stay
+            void release_targets();         // MSAA, resolve, post, scene-copy targets and the shadow array; programs, LUT, dummies, samplers and UBOs stay
         };
     }
 }

@@ -180,8 +180,8 @@ inline bool run_shader_gate(const std::filesystem::path & fixture_dir, polymer::
     }
 
     // The define sets of resolve_variants() in libraries/lib-engine/src/material.cpp: keep them in step
-    shader_gate_variants(tally, "phong-forward-lighting", {"ENABLE_SHADOWS", "TWO_CASCADES", "USE_PCF_3X3"}, {"HAS_DIFFUSE_MAP", "HAS_NORMAL_MAP"});
-    shader_gate_variants(tally, "pbr-forward-lighting", {"ENABLE_SHADOWS", "TWO_CASCADES", "USE_PCF_3X3", "USE_IMAGE_BASED_LIGHTING"},
+    shader_gate_variants(tally, "phong-forward-lighting", {}, {"HAS_DIFFUSE_MAP", "HAS_NORMAL_MAP"});
+    shader_gate_variants(tally, "pbr-forward-lighting", {"USE_IMAGE_BASED_LIGHTING"},
                          {"HAS_ALBEDO_MAP", "HAS_ROUGHNESS_MAP", "HAS_METALNESS_MAP", "HAS_NORMAL_MAP", "HAS_OCCLUSION_MAP", "HAS_EMISSIVE_MAP"});
     shader_gate_variants(tally, "bubble-forward-lighting", {"USE_IMAGE_BASED_LIGHTING", "USE_SCREEN_SPACE_REFRACTION"}, {"HAS_NORMAL_MAP", "HAS_THICKNESS_MAP"});
 

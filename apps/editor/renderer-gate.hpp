@@ -36,6 +36,8 @@ struct renderer_gate_observation
     bool depth_write = false;
     std::array<GLint, 7> frame_units = {0, 0, 0, 0, 0, 0, 0};   // units 16..22, each read on its expected target
     GLint shadow_width = 0;                                      // of the array on unit 16
+    std::array<GLint, 2> shadow_samplers = {0, 0};              // the sampler objects on units 16 and 17
+    GLint per_frame_buffer = 0;                                  // the buffer on uniform binding 0 (PerFrame)
 };
 
 inline renderer_gate_observation renderer_gate_observe(const std::string & id)
@@ -58,10 +60,20 @@ inline renderer_gate_observation renderer_gate_observe(const std::string & id)
     {
         glActiveTexture(GL_TEXTURE16 + k);
         o.frame_units[k] = gfx_gate_integer(bindings[k]);
+        if (k < 2) o.shadow_samplers[k] = gfx_gate_integer(GL_SAMPLER_BINDING);
     }
     glActiveTexture(static_cast<GLenum>(active));
     if (o.frame_units[0] != 0) glGetTextureLevelParameteriv(static_cast<GLuint>(o.frame_units[0]), 0, GL_TEXTURE_WIDTH, &o.shadow_width);
+    glGetIntegeri_v(GL_UNIFORM_BUFFER_BINDING, polymer::next::frame_uniforms::per_frame_binding, &o.per_frame_buffer);
     return o;
+}
+
+// A sampler object's min and mag filter and its wrap on S, T and R, read raw
+inline bool renderer_gate_sampler_is(GLuint sampler, GLenum filter, GLenum wrap)
+{
+    return gfx_gate_sampler_parameter(sampler, GL_TEXTURE_MIN_FILTER) == static_cast<GLint>(filter) && gfx_gate_sampler_parameter(sampler, GL_TEXTURE_MAG_FILTER) == static_cast<GLint>(filter) &&
+           gfx_gate_sampler_parameter(sampler, GL_TEXTURE_WRAP_S) == static_cast<GLint>(wrap) && gfx_gate_sampler_parameter(sampler, GL_TEXTURE_WRAP_T) == static_cast<GLint>(wrap) &&
+           gfx_gate_sampler_parameter(sampler, GL_TEXTURE_WRAP_R) == static_cast<GLint>(wrap);
 }
 
 inline bool renderer_gate_raster_matches(const renderer_gate_observation & o, const polymer::raster_state & r)
@@ -446,11 +458,16 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             settings.tonemap.enabled = true;
         }
 
-        // Custom draws and bind(): sorted positions, raster applied, frame units bound
+        // Custom draws and bind(): sorted positions, raster applied, frame units and samplers bound, the shadow settings uploaded
+        std::array<GLint, 2> frame_samplers = {0, 0};
         {
             probe->clear();
             settings.msaa_samples = 1;
+            settings.shadow.filter = core::shadow_filter::hard;
+            settings.shadow.bias = 0.00125f;
             renderer.render(basic, settings, out);
+            settings.shadow.filter = core::shadow_filter::pcf3x3;
+            settings.shadow.bias = 0.0005f;
             std::vector<std::string> sequence;
             for (const renderer_gate_observation & o : *probe) sequence.push_back(o.id);
             gfx_gate_check(tally, sequence == std::vector<std::string>({"early", "solid", "late"}), "renderer: custom draws run once each at their sorted positions (early, solid, late)");
@@ -461,6 +478,23 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
                 gfx_gate_check(tally, renderer_gate_raster_matches((*probe)[1], solid.raster), "renderer: inside bind() the cull, blend and depth state are the material's raster");
                 gfx_gate_check(tally, renderer_gate_units_bound((*probe)[1]), "renderer: inside bind() units 16-22 hold textures of their targets (array, array, cube, cube, 2D, 2D, 2D)");
                 gfx_gate_check(tally, (*probe)[1].frame_units[0] == (*probe)[1].frame_units[1], "renderer: units 16 and 17 hold the same shadow array");
+
+                frame_samplers = (*probe)[1].shadow_samplers;
+                const GLuint compare = static_cast<GLuint>(frame_samplers[0]);
+                const GLuint raw = static_cast<GLuint>(frame_samplers[1]);
+                std::vector<float> border(4, 0.f);
+                if (compare != 0) glGetSamplerParameterfv(compare, GL_TEXTURE_BORDER_COLOR, border.data());
+                gfx_gate_check(tally, compare != 0 && gfx_gate_sampler_parameter(compare, GL_TEXTURE_COMPARE_MODE) == GL_COMPARE_REF_TO_TEXTURE && gfx_gate_sampler_parameter(compare, GL_TEXTURE_COMPARE_FUNC) == GL_LEQUAL &&
+                               renderer_gate_sampler_is(compare, GL_LINEAR, GL_CLAMP_TO_BORDER) && gfx_gate_all_equal(border, {1.f}),
+                               "renderer: inside bind() unit 16's sampler compares (REF_TO_TEXTURE, LEQUAL), LINEAR, CLAMP_TO_BORDER, border 1");
+                gfx_gate_check(tally, raw != 0 && gfx_gate_sampler_parameter(raw, GL_TEXTURE_COMPARE_MODE) == GL_NONE && renderer_gate_sampler_is(raw, GL_NEAREST, GL_CLAMP_TO_EDGE),
+                               "renderer: inside bind() unit 17's sampler is NEAREST, CLAMP_TO_EDGE, no compare");
+                // Read once, after render(): only render() writes the buffer, and a readback per bind() floods the debug log (id 131186)
+                core::frame_uniforms::per_frame frame_block = {};
+                const GLuint per_frame = static_cast<GLuint>((*probe)[1].per_frame_buffer);
+                if (per_frame != 0) glGetNamedBufferSubData(per_frame, 0, sizeof(frame_block), &frame_block);
+                gfx_gate_check(tally, per_frame != 0 && frame_block.shadow_filter == static_cast<int32_t>(core::shadow_filter::hard) && frame_block.shadow_bias == 0.00125f,
+                               "renderer: inside bind() PerFrame holds the settings' shadow filter and bias (hard, 0.00125)");
             }
         }
 
@@ -478,7 +512,8 @@ inline void run_renderer_gate(gfx_gate_tally & tally, const std::string & asset_
             const core::frame_outputs o = renderer.render(basic, settings, out);
             gfx_gate_check(tally, renderer_gate_no_gl_error(), name + ": no GL error");
             const GLint expected_width = c.shadows ? static_cast<GLint>(c.resolution) : 1;
-            gfx_gate_check(tally, probe->size() == 3 && (*probe)[1].shadow_width == expected_width, name + ": unit 16 holds a " + std::to_string(expected_width) + "-wide array");
+            gfx_gate_check(tally, probe->size() == 3 && (*probe)[1].shadow_width == expected_width && frame_samplers[0] != 0 && (*probe)[1].shadow_samplers == frame_samplers,
+                           name + ": unit 16 holds a " + std::to_string(expected_width) + "-wide array, units 16 and 17 the shadow samplers");
             gfx_gate_check(tally, renderer_gate_texel(gfx_gate_read_color(o.hdr, base_size.x * base_size.y), base_size, base_size.x / 2, base_size.y / 2) == triangle_color, name + ": hdr centre is the triangle colour");
         }
         settings.shadow.resolution = 2048;

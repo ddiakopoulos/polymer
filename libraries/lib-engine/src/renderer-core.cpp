@@ -74,21 +74,21 @@ namespace polymer
             dummy_depth.allocate(1, 1, GL_DEPTH_COMPONENT32F, 1);
             glClearTexImage(dummy_depth, 0, GL_DEPTH_COMPONENT, GL_FLOAT, &depth_one);
 
+            shadow_compare_sampler.setup(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_BORDER);
+            shadow_compare_sampler.set_border_color(float4(1.f, 1.f, 1.f, 1.f));
+            shadow_compare_sampler.set_compare(GL_LEQUAL);
+            shadow_depth_sampler.setup(GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE);
+
             gpu_timer.reset(new gl_gpu_timestamps(1, 3));
             initialized = true;
         }
 
-        // Parameters as gl_texture_3d::setup set them for the old renderer's array: LINEAR, REPEAT on S, T and R
+        // No texture parameters: units 16 and 17 sample it through the shadow samplers
         void pbr_renderer::ensure_shadow_array(uint32_t resolution)
         {
             const GLsizei size = static_cast<GLsizei>(resolution);
             if (shadow_array.handle != 0 && shadow_array.width == size) return;
             shadow_array.allocate(size, size, frame_uniforms::num_cascades, GL_DEPTH_COMPONENT32F, 1);
-            glTextureParameteri(shadow_array, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTextureParameteri(shadow_array, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTextureParameteri(shadow_array, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTextureParameteri(shadow_array, GL_TEXTURE_WRAP_T, GL_REPEAT);
-            glTextureParameteri(shadow_array, GL_TEXTURE_WRAP_R, GL_REPEAT);
             glNamedFramebufferTexture(shadow_framebuffer, GL_DEPTH_ATTACHMENT, shadow_array, 0);
             if (glCheckNamedFramebufferStatus(shadow_framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) throw std::runtime_error("pbr_renderer: incomplete shadow framebuffer");
         }
@@ -168,6 +168,8 @@ namespace polymer
             frame_block.directional_count = directional_count;
             frame_block.point_count = static_cast<int32_t>(lights.points.size());
             frame_block.shadow_light = shadowed ? lights.shadow_light : -1;
+            frame_block.shadow_filter = static_cast<int32_t>(settings.shadow.filter);
+            frame_block.shadow_bias = settings.shadow.bias;
             frame_block.time = frame.time;
             frame_block.render_size = float2(size);
             frame_block.inv_render_size = 1.f / frame_block.render_size;
@@ -215,6 +217,8 @@ namespace polymer
             const GLuint shadow_texture = shadowed ? shadow_array.handle : dummy_shadow.handle;
             glBindTextureUnit(16, shadow_texture);
             glBindTextureUnit(17, shadow_texture);
+            glBindSampler(16, shadow_compare_sampler);
+            glBindSampler(17, shadow_depth_sampler);
             glBindTextureUnit(18, frame.ibl.irradiance != 0 ? frame.ibl.irradiance : dummy_cube.id());
             glBindTextureUnit(19, frame.ibl.radiance != 0 ? frame.ibl.radiance : dummy_cube.id());
             glBindTextureUnit(20, dfg_lut);
