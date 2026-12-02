@@ -94,7 +94,6 @@ namespace polymer
     }
 
     inline gl_texture_2d load_image(const std::string & path, bool flip = false) { return load_image_texture(path, flip, false); }
-    inline gl_texture_2d load_image_srgb(const std::string & path, bool flip = false) { return load_image_texture(path, flip, true); }
 
     inline gl_texture_cube load_cubemap(const gli::texture_cube & tex)
     {

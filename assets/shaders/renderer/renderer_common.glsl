@@ -36,6 +36,7 @@ float point_light_attenuation(float radius, float intensity, float cutoff, float
     return intensity * smooth_factor / max(d2, 0.0001);
 }
 
+// DEAD CODE (cleanup required): blend_normals_unity and blend_rnm have no caller in Polymer or the plotter.
 // http://blog.selfshadow.com/publications/blending-in-detail/
 vec3 blend_normals_unity(vec3 geometric, vec3 detail)
 {
@@ -63,6 +64,8 @@ vec4 calc_normal_map(vec3 normal, vec3 tangent, vec3 bitangent, vec3 sampledMap)
     return vec4(TBN * sampledMap, 1.0); 
 }
 
+// DEAD CODE (cleanup required): geometric_aa_toksvig has no caller (its last, commented-out call went in 3556c8e;
+// pbr_material_frag.glsl has its own compute_toksvig_roughness); the two conversions below serve only it.
 // Converts a Beckmann roughness parameter to a Phong specular power
 float roughness_to_specular_power(in float m) 
 {
