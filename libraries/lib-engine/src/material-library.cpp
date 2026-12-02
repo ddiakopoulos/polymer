@@ -22,11 +22,11 @@ material_library::material_library()
 
     // Create a default material and create an asset handle for it (also add to local instances)
     std::shared_ptr<polymer_default_material> default = std::make_shared<polymer_default_material>();
-    create_handle_for_asset(kDefaultMaterialId.c_str(), static_cast<std::shared_ptr<base_material>>(default));
+    create_handle_for_asset(kDefaultMaterialId.c_str(), static_cast<std::shared_ptr<polymer_material>>(default));
 
     // Create a wireframe material and create an asset handle for it (also add to local instances)
     std::shared_ptr<polymer_wireframe_material> wireframe = std::make_shared<polymer_wireframe_material>();
-    create_handle_for_asset("renderer-wireframe", static_cast<std::shared_ptr<base_material>>(wireframe));
+    create_handle_for_asset("renderer-wireframe", static_cast<std::shared_ptr<polymer_material>>(wireframe));
 
     material_instance inst;
     inst.name = kDefaultMaterialId;
@@ -77,7 +77,7 @@ void material_library::import_material(const std::string & path)
                 inst.instance = new_instance;
                 instances[name] = inst;
 
-                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<base_material>>(new_instance));
+                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<polymer_material>>(new_instance));
             }
             else if (type_name == get_typename<polymer_pbr_bubble>())
             {
@@ -90,7 +90,7 @@ void material_library::import_material(const std::string & path)
                 inst.instance = new_instance;
                 instances[name] = inst;
 
-                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<base_material>>(new_instance));
+                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<polymer_material>>(new_instance));
             }
             else if (type_name == get_typename<polymer_blinn_phong_standard>())
             {
@@ -103,7 +103,7 @@ void material_library::import_material(const std::string & path)
                 inst.instance = new_instance;
                 instances[name] = inst;
 
-                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<base_material>>(new_instance));
+                create_handle_for_asset(name.c_str(), static_cast<std::shared_ptr<polymer_material>>(new_instance));
             }
         }
         else throw std::runtime_error("type key mismatch!");

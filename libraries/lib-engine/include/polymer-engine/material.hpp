@@ -27,11 +27,11 @@ namespace polymer
 
     typedef std::shared_ptr<polymer::shader_variant> cached_variant;
 
-    ///////////////////////
-    //   base_material   //
-    ///////////////////////
+    //////////////////////////
+    //   polymer_material   //
+    //////////////////////////
     
-    struct base_material : public next::base_material
+    struct polymer_material : public next::base_material
     {
         polymer::property<float> opacity{ 1.f };
         polymer::property<bool> double_sided{ true };
@@ -49,13 +49,13 @@ namespace polymer
     // gather_frame and the material editor sync every asset material before they build a frame, so a property edit shows
     // on the next frame. The background materials keep their own raster.
     raster_state raster_from_material_properties(bool double_sided, bool depth_read, bool depth_write, const std::string & blend);
-    void sync_material_raster(base_material & m);
+    void sync_material_raster(polymer_material & m);
 
     //////////////////////////////////
     //   polymer_default_material   //
     //////////////////////////////////
 
-    struct polymer_default_material final : public base_material
+    struct polymer_default_material final : public polymer_material
     {
         polymer_default_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
@@ -71,7 +71,7 @@ namespace polymer
     //   polymer_procedural_material   //
     /////////////////////////////////////
 
-    struct polymer_procedural_material final : public base_material
+    struct polymer_procedural_material final : public polymer_material
     {
         polymer_procedural_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
@@ -88,9 +88,9 @@ namespace polymer
     //   polymer_wireframe_material   //
     ////////////////////////////////////
 
-    struct polymer_wireframe_material final : public base_material
+    struct polymer_wireframe_material final : public polymer_material
     {
-        float4 color{ 1, 1, 1, 1}; // opacity is actually taken from base_material
+        float4 color{ 1, 1, 1, 1}; // opacity is actually taken from polymer_material
         polymer_wireframe_material();
         virtual gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override final;
         virtual void resolve_variants() override final;
@@ -105,7 +105,7 @@ namespace polymer
     //   polymer_blinn_phong_standard   //
     //////////////////////////////////////
 
-    class polymer_blinn_phong_standard final : public base_material
+    class polymer_blinn_phong_standard final : public polymer_material
     {
     public:
 
@@ -164,7 +164,7 @@ namespace polymer
     //   polymer_pbr_standard   //
     //////////////////////////////
 
-    class polymer_pbr_standard final : public base_material
+    class polymer_pbr_standard final : public polymer_material
     {
     public:
 
@@ -248,7 +248,7 @@ namespace polymer
     //   polymer_pbr_bubble   //
     ////////////////////////////
 
-    class polymer_pbr_bubble final : public base_material
+    class polymer_pbr_bubble final : public polymer_material
     {
     public:
 
@@ -347,7 +347,7 @@ namespace polymer
         gl_shader & bind(const next::draw_item & item, const next::draw_context & ctx) override;   // samples the frame's radiance on unit 19
     };
 
-    template<class F> void visit_subclasses(base_material * p, F f)
+    template<class F> void visit_subclasses(polymer_material * p, F f)
     {
         f("polymer_default_material",       dynamic_cast<polymer_default_material *>(p));
         f("polymer_pbr_standard",           dynamic_cast<polymer_pbr_standard *>(p));

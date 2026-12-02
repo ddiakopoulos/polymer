@@ -28,7 +28,7 @@ namespace polymer
         return r;
     }
 
-    void sync_material_raster(base_material & m)
+    void sync_material_raster(polymer_material & m)
     {
         m.raster = raster_from_material_properties(m.double_sided.value(), m.depth_read.value(), m.depth_write.value(), m.blend_mode.value());
         m.queue = (m.raster.blend == polymer::blend_mode::alpha) ? next::render_queue::translucent : next::render_queue::opaque;

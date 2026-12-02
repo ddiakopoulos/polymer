@@ -797,7 +797,7 @@ inline void renderer_gate_gather(gfx_gate_tally & tally, polymer::scene & s, con
                        bubble_material->queue == core::render_queue::translucent && renderer_gate_raster_equal(bubble_material->raster, polymer::raster_from_material_properties(true, true, false, "alpha")),
                        "renderer gather: raster and queue follow the materials' properties (the dome cull none, the floor cull back, the bubble translucent, alpha, no depth write)");
 
-        polymer::base_material & two_sided = *dome_obj->get_component<polymer::material_component>()->material.get();
+        polymer::polymer_material & two_sided = *dome_obj->get_component<polymer::material_component>()->material.get();
         two_sided.double_sided.set(false);
         const core::base_material * flipped = renderer_gate_item_material(polymer::gather_frame(s, view), *dome_obj);
         const bool culls_back = flipped && flipped->raster.cull == polymer::cull_mode::back;

@@ -27,14 +27,14 @@ namespace polymer
     }
 
     // Forward declarations
-    struct base_material;
+    struct polymer_material;
     class gl_shader_asset;
 
     typedef asset_handle<gl_texture_2d>                    texture_handle;
     typedef asset_handle<gl_texture_cube>                  cubemap_handle;
     typedef asset_handle<gl_mesh>                          gpu_mesh_handle;
     typedef asset_handle<geometry>                         cpu_mesh_handle;
-    typedef asset_handle<std::shared_ptr<base_material>>   material_handle;
+    typedef asset_handle<std::shared_ptr<polymer_material>> material_handle;
     typedef asset_handle<std::shared_ptr<gl_shader_asset>> shader_handle;
 
     POLYMER_SETUP_TYPEID(texture_handle);

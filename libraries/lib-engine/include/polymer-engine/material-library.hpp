@@ -8,7 +8,7 @@
 namespace polymer
 {
     // Forward declarations
-    struct base_material;
+    struct polymer_material;
     struct polymer_default_material;
     class polymer_pbr_standard;
     class polymer_blinn_phong_standard;
@@ -28,7 +28,7 @@ namespace polymer
         {
             std::string name;
             std::string origin_path;
-            std::shared_ptr<base_material> instance;
+            std::shared_ptr<polymer_material> instance;
             instance_type type {instance_type::serializable};
         };
 
@@ -71,7 +71,7 @@ namespace polymer
         inst.instance = mat;
         instances[name] = inst;
 
-        return create_handle_for_asset(name.c_str(), std::dynamic_pointer_cast<base_material>(mat));
+        return create_handle_for_asset(name.c_str(), std::dynamic_pointer_cast<polymer_material>(mat));
     }
 }
 

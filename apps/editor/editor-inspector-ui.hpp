@@ -304,7 +304,7 @@ inline bool inspect_entity(imgui_ui_context & ctx, const char * label, entity e,
     return inspect_entity_new(ctx, obj);
 }
 
-inline bool inspect_material(imgui_ui_context & ctx, base_material * material)
+inline bool inspect_material(imgui_ui_context & ctx, polymer_material * material)
 {
     bool r = false;
 
@@ -396,7 +396,7 @@ inline bool build_override_field(imgui_ui_context & ctx, const char * label, uni
     return r;
 }
 
-inline bool inspect_material_overrides(imgui_ui_context & ctx, base_material * material, uniform_override_t & overrides)
+inline bool inspect_material_overrides(imgui_ui_context & ctx, polymer_material * material, uniform_override_t & overrides)
 {
     bool r = false;
 

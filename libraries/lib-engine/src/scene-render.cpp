@@ -13,7 +13,7 @@ inline void gather_item(next::frame_input & frame, base_object & obj)
     mesh_component * mesh_c = obj.get_component<mesh_component>();
     if (!material_c || !mesh_c) return;
 
-    const std::shared_ptr<base_material> & material = material_c->material.get();
+    const std::shared_ptr<polymer_material> & material = material_c->material.get();
     if (!material) throw std::runtime_error("[gather_frame] material was not assigned - " + material_c->material.name);
     sync_material_raster(*material);
 
