@@ -16,6 +16,10 @@ uniform int u_strict_layer_masking;
 uniform float u_camera_zoom;
 uniform vec2 u_camera_center;
 uniform vec2 u_resolution;
+uniform ivec2 u_grid_size;
+uniform vec2 u_grid_origin;
+uniform vec2 u_cell_size;
+layout(std430, binding = 4) readonly buffer GridBuffer { int grid_data[]; };
 
 #define MAX_EMITTERS 8
 #define MAX_MEDIUM_STACK 8
@@ -236,8 +240,63 @@ bool is_masked_by_higher_layers(vec2 p, int hit_id, int num_prims, bool skip_pri
     return false;
 }
 
+ivec2 grid_cell(vec2 p)
+{
+    return ivec2(floor((p - u_grid_origin) / u_cell_size));
+}
+
+bool in_grid(ivec2 cell)
+{
+    return all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, u_grid_size));
+}
+
+// Traverse only the cells met by this ray. A primitive can occupy several
+// cells, so retain its closest hit until the ray reaches that distance.
+bool intersect_grid(vec2 origin, vec2 dir, float min_t, float max_t, bool skip_holdouts, out float best, out int id)
+{
+    id = -1;
+    best = max_t;
+    vec2 inv = vec2(dir.x == 0.0 ? 1e30 : 1.0 / dir.x, dir.y == 0.0 ? 1e30 : 1.0 / dir.y);
+    vec2 a = (u_grid_origin - origin) * inv;
+    vec2 b = (u_grid_origin + vec2(u_grid_size) * u_cell_size - origin) * inv;
+    vec2 near_t = min(a, b), far_t = max(a, b);
+    float start = max(min_t, max(near_t.x, near_t.y));
+    if (start > min(best, min(far_t.x, far_t.y))) return false;
+
+    ivec2 cell = clamp(grid_cell(origin + start * dir), ivec2(0), u_grid_size - 1);
+    ivec2 step_dir = ivec2(sign(dir));
+    vec2 next_edge = u_grid_origin + (vec2(cell) + max(vec2(step_dir), vec2(0))) * u_cell_size;
+    vec2 next_t = (next_edge - origin) * inv;
+    if (dir.x == 0.0) next_t.x = 1e30;
+    if (dir.y == 0.0) next_t.y = 1e30;
+    vec2 delta = abs(inv) * u_cell_size;
+    while (in_grid(cell))
+    {
+        int offset = cell.y * u_grid_size.x + cell.x;
+        for (int j = grid_data[offset]; j < grid_data[offset + 1]; ++j)
+        {
+            int i = grid_data[j];
+            if (should_skip_primitive_for_ray(i, skip_holdouts)) continue;
+            float t;
+            gpu_sdf_primitive prim = primitives[i];
+            bool hit = prim.prim_type == PRIM_BOX ? intersect_box_exact(origin, dir, prim, min_t, t)
+                                                   : intersect_circle_exact(origin, dir, prim, min_t, t);
+            if (!hit || t > best) continue;
+            if (t == best && id >= 0 && i >= id) continue;
+            if (u_strict_layer_masking != 0 && is_masked_by_higher_layers(origin + dir * t, i, u_num_prims, skip_holdouts)) continue;
+            id = i;
+            best = t;
+        }
+        if (min(next_t.x, next_t.y) > best) break;
+        if (next_t.x < next_t.y) { cell.x += step_dir.x; next_t.x += delta.x; }
+        else { cell.y += step_dir.y; next_t.y += delta.y; }
+    }
+    return id >= 0;
+}
+
 bool find_nearest_intersection(vec2 origin, vec2 dir, int num_prims, float min_t, float max_t, bool skip_primary_holdouts, out float out_t, out int out_id)
 {
+    if (u_grid_size.x > 0) return intersect_grid(origin, dir, min_t, max_t, skip_primary_holdouts, out_t, out_id);
     float best_t = 1e30;
     int best_id = -1;
     bool strict_masking = (u_strict_layer_masking != 0);
@@ -490,8 +549,21 @@ vec3 trace_path(vec2 origin, vec2 dir, int num_prims, inout rng_state rng, vec2 
     int inside_ids[MAX_MEDIUM_STACK];
     float inside_sd[MAX_MEDIUM_STACK];
     int inside_count = 0;
-    for (int i = 0; i < num_prims; ++i)
+    int first = 0, last = num_prims;
+    if (u_grid_size.x > 0)
     {
+        ivec2 cell = grid_cell(origin);
+        last = 0;
+        if (in_grid(cell))
+        {
+            int offset = cell.y * u_grid_size.x + cell.x;
+            first = grid_data[offset];
+            last = grid_data[offset + 1];
+        }
+    }
+    for (int j = first; j < last; ++j)
+    {
+        int i = u_grid_size.x > 0 ? grid_data[j] : j;
         uint mat_i = unpack_material_type(primitives[i].material_type);
         bool dielectric = (mat_i == MAT_GLASS || mat_i == MAT_WATER || mat_i == MAT_DIAMOND);
         if (!dielectric) continue;
@@ -578,7 +650,8 @@ vec3 trace_path(vec2 origin, vec2 dir, int num_prims, inout rng_state rng, vec2 
             if (emission_allowed(outward_normal, prim.rotation, prim.emission_half_angle))
             {
                 float w = 1.0;
-                if (prev_was_diffuse && num_emitters > 0)
+                // Emitters past the NEE sampling limit are reached only by BSDF sampling.
+                if (prev_was_diffuse && num_emitters > 0 && mr.prim_id <= emitter_ids[num_emitters - 1])
                 {
                     float cos_light = max(dot(-dir, outward_normal), 0.0);
                     if (cos_light > 0.0)

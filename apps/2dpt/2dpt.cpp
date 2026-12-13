@@ -1,5 +1,7 @@
 #include "2dpt-utils.hpp"
 #include "serialization.hpp"
+#include "trace-grid.hpp"
+#include "frozen-preview.hpp"
 
 #include "polymer-gfx-gl/gl-loaders.hpp"
 #include "polymer-app-base/glfw-app.hpp"
@@ -7,6 +9,7 @@
 #include "polymer-engine/asset/asset-resolver.hpp"
 #include "polymer-engine/object.hpp"   // the linalg json serializers of 2dpt-utils.hpp and env_composer.hpp
 #include "polymer-engine/renderer/renderer-util.hpp"
+#include "stb/stb_image_write.h"
 
 #include <cctype>
 #include <cfloat>
@@ -114,6 +117,8 @@ struct pathtracer_2d final : public polymer_app
     };
 
     std::unique_ptr<imgui_instance> imgui;
+    std::unique_ptr<frozen_pathtracer_preview> post_preview;
+    std::string preview_export_status;
 
     path_tracer_config config;
     std::vector<scene_primitive> scene;
@@ -123,6 +128,9 @@ struct pathtracer_2d final : public polymer_app
     gl_texture_2d accumulation_texture;
     gl_texture_3d sdf_texture_array;
     gl_buffer primitives_ssbo;
+    gl_buffer grid_ssbo;
+    trace_grid grid;
+    bool show_ui = true;
     gl_vertex_array_object empty_vao;
     GLuint environment_texture_1d = 0;
 
@@ -158,7 +166,7 @@ struct pathtracer_2d final : public polymer_app
     std::string sdf_io_status;
     bool sdf_io_error = false;
 
-    pathtracer_2d();
+    pathtracer_2d(int2 size, bool show_ui);
     ~pathtracer_2d();
 
     int32_t pick_primitive(float2 world_pos, int32_t current_selection) const;
@@ -169,6 +177,10 @@ struct pathtracer_2d final : public polymer_app
     void upload_scene();
     void setup_accumulation(int32_t width, int32_t height);
     void clear_accumulation();
+    void render_frame(GLuint framebuffer, bool resolve);
+    void capture_offscreen(int2 size, const app_harness_config & harness);
+    void resize_accumulation(int2 size);
+    void draw_scene_controls();
     void add_primitive(prim_type type, float2 world_pos);
     void export_exr();
     bool save_scene_to_file(const std::string & path);
@@ -181,7 +193,6 @@ struct pathtracer_2d final : public polymer_app
     void on_input(const app_input_event & event) override;
     void on_update(const app_update_event & e) override;
     void on_draw() override;
-    void on_window_resize(int2 size) override;
 };
 
 int32_t pathtracer_2d::pick_primitive(float2 world_pos, int32_t current_selection) const
@@ -339,14 +350,16 @@ void pathtracer_2d::add_primitive(prim_type type, float2 world_pos)
     scene_dirty = true;
 }
 
-pathtracer_2d::pathtracer_2d() : polymer_app(1920, 1080, "2dpt", 1)
+pathtracer_2d::pathtracer_2d(int2 size, bool with_ui) : polymer_app(size.x, size.y, "2dpt", 1), show_ui(with_ui)
 {
+    if (!show_ui && get_app_harness_config().frames > 0) glfwHideWindow(window);
     glfwMakeContextCurrent(window);
 
     imgui.reset(new imgui_instance(window, true));
     gui::make_light_theme();
 
     const std::string asset_base = global_asset_dir::get()->get_asset_dir();
+    if (show_ui) post_preview = std::make_unique<frozen_pathtracer_preview>(asset_base);
     const std::string shader_base = asset_base + "/shaders/2d-pathtracer/";
 
     std::string common_src = read_file_text(shader_base + "pt_common.glsl");
@@ -358,7 +371,7 @@ pathtracer_2d::pathtracer_2d() : polymer_app(1920, 1080, "2dpt", 1)
     display_shader = gl_shader(fullscreen_vert, common_src + "\n" + display_frag);
 
     int width, height;
-    glfwGetWindowSize(window, &width, &height);
+    glfwGetFramebufferSize(window, &width, &height);
     current_width = width;
     current_height = height;
 
@@ -396,6 +409,8 @@ void pathtracer_2d::build_default_scene()
 
 void pathtracer_2d::upload_scene()
 {
+    grid = build_trace_grid(scene);
+    grid_ssbo.set_buffer_data(grid.data.size() * sizeof(int), grid.data.data(), GL_DYNAMIC_DRAW);
     std::vector<gpu_sdf_primitive> gpu_prims;
     gpu_prims.reserve(scene.size());
     for (const scene_primitive & sp : scene)
@@ -869,14 +884,13 @@ void pathtracer_2d::draw_export_scene_modal()
     ImGui::EndPopup();
 }
 
-void pathtracer_2d::on_window_resize(int2 size)
+void pathtracer_2d::resize_accumulation(int2 size)
 {
     if (size.x == current_width && size.y == current_height) return;
 
     current_width = size.x;
     current_height = size.y;
 
-    accumulation_texture = gl_texture_2d();
     setup_accumulation(size.x, size.y);
     clear_accumulation();
 }
@@ -885,13 +899,14 @@ void pathtracer_2d::on_input(const app_input_event & event)
 {
     imgui->update_input(event);
 
-    if (ImGui::GetIO().WantCaptureMouse) return;
+    if ((post_preview && post_preview->frozen()) || ImGui::GetIO().WantCaptureMouse) return;
+    if (event.windowSize.x <= 0 || event.windowSize.y <= 0) return;
 
     // Left click: select or place primitive
     if (event.type == app_input_event::MOUSE && event.value.x == GLFW_MOUSE_BUTTON_LEFT)
     {
         left_mouse_down = event.is_down();
-        float2 world = camera.cursor_to_world(camera.last_cursor, current_width, current_height);
+        float2 world = camera.cursor_to_world(event.cursor, event.windowSize.x, event.windowSize.y);
 
         if (event.is_down())
         {
@@ -925,13 +940,13 @@ void pathtracer_2d::on_input(const app_input_event & event)
 
         if (dragging && left_mouse_down && selected_index >= 0)
         {
-            float2 world = camera.cursor_to_world(cursor, current_width, current_height);
+            float2 world = camera.cursor_to_world(cursor, event.windowSize.x, event.windowSize.y);
             scene[selected_index].position = world + drag_offset;
             scene_dirty = true;
         }
         else if (camera.panning)
         {
-            camera.handle_pan(cursor, current_height);
+            camera.handle_pan(cursor, event.windowSize.y);
             scene_dirty = true;
         }
 
@@ -962,19 +977,59 @@ void pathtracer_2d::on_update(const app_update_event & e)
     // ... 
 }
 
-void pathtracer_2d::on_draw()
+void write_texture_png(GLuint texture, int2 size, const std::string & path)
 {
-    glfwMakeContextCurrent(window);
-    glfwSwapInterval(0);  // disable vsync
+    const size_t byte_count = size_t(size.x) * size.y * 3;
+    if (byte_count > size_t(INT32_MAX) - size.y) throw std::runtime_error("image exceeds the PNG writer limit");
+    std::vector<uint8_t> pixels(byte_count);
+    GLint alignment;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &alignment);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glGetTextureImage(texture, 0, GL_RGB, GL_UNSIGNED_BYTE, static_cast<GLsizei>(byte_count), pixels.data());
+    glPixelStorei(GL_PACK_ALIGNMENT, alignment);
+    // GL starts at the bottom row. Walk upward from the PNG's first row without a second full-size buffer.
+    const int stride = size.x * 3;
+    if (!stbi_write_png(path.c_str(), size.x, size.y, 3, pixels.data() + byte_count - stride, -stride))
+        throw std::runtime_error("could not write " + path);
+}
 
-    int width, height;
-    glfwGetWindowSize(window, &width, &height);
+std::string save_graded_png(GLuint texture, int2 size)
+{
+    const std::string stem = "pathtracer-graded-" + make_timestamp();
+    std::filesystem::path path = std::filesystem::absolute(stem + ".png");
+    for (int n = 2; std::filesystem::exists(path); ++n)
+        path.replace_filename(stem + "-" + std::to_string(n) + ".png");
+    write_texture_png(texture, size, path.string());
+    return "Saved " + path.string();
+}
 
-    if (width != current_width || height != current_height)
+void pathtracer_2d::capture_offscreen(int2 size, const app_harness_config & harness)
+{
+    GLint max_texture_size = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size);
+    const size_t byte_count = size_t(size.x) * size.y * 3;
+    if (size.x > max_texture_size || size.y > max_texture_size || byte_count > size_t(INT32_MAX) - size.y)
+        throw std::runtime_error("capture dimensions exceed the texture or PNG writer limit");
+
+    resize_accumulation(size);
+    gl_texture_2d color;
+    color.allocate(size.x, size.y, GL_RGBA8, 1);
+    gl_framebuffer target;
+    glNamedFramebufferTexture(target, GL_COLOR_ATTACHMENT0, color, 0);
+    target.check_complete();
+
+    for (uint32_t i = 0; i < harness.frames; ++i)
     {
-        on_window_resize({width, height});
+        render_frame(target, i + 1 == harness.frames);
     }
 
+    write_texture_png(color, size, harness.capture_path);
+    printf("[capture] %s %dx%d\n", harness.capture_path.c_str(), int(size.x), int(size.y));
+}
+
+void pathtracer_2d::render_frame(GLuint framebuffer, bool resolve)
+{
+    const int width = current_width, height = current_height;
     if (scene_dirty)
     {
         upload_scene();
@@ -992,6 +1047,10 @@ void pathtracer_2d::on_draw()
     {
         trace_compute.bind();
         trace_compute.bind_ssbo(0, primitives_ssbo);
+        trace_compute.bind_ssbo(4, grid_ssbo);
+        trace_compute.uniform("u_grid_size", grid.size);
+        trace_compute.uniform("u_grid_origin", grid.origin);
+        trace_compute.uniform("u_cell_size", grid.cell_size);
         trace_compute.bind_image(1, accumulation_texture, GL_READ_WRITE, GL_RGBA32F);
 
         trace_compute.uniform("u_num_prims", static_cast<int>(scene.size()));
@@ -1019,9 +1078,10 @@ void pathtracer_2d::on_draw()
         frame_index++;
     }
 
-    // output pass 
+    if (!resolve) return;
+    // output pass
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glViewport(0, 0, width, height);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
@@ -1047,14 +1107,82 @@ void pathtracer_2d::on_draw()
     }
 
 
+}
+
+void pathtracer_2d::on_draw()
+{
+    glfwMakeContextCurrent(window);
+    glfwSwapInterval(0);
+    int2 framebuffer_size;
+    glfwGetFramebufferSize(window, &framebuffer_size.x, &framebuffer_size.y);
+    if (framebuffer_size.x <= 0 || framebuffer_size.y <= 0 || glfwGetWindowAttrib(window, GLFW_ICONIFIED)) return;
+    if (!show_ui)
+    {
+        resize_accumulation(framebuffer_size);
+        render_frame(0, true);
+        return;
+    }
+
+    int2 window_size;
+    glfwGetWindowSize(window, &window_size.x, &window_size.y);
+    if (window_size.x <= 0 || window_size.y <= 0) return;
+    const int panel_width = std::min(320, window_size.x / 2);
+    bool save_png = false;
     imgui->begin_frame();
-    gui::imgui_fixed_window_begin("PT Settings", ui_rect{{0, 0}, {320, height}});
+    gui::imgui_fixed_window_begin("PT Settings", ui_rect{{0, 0}, {panel_width, window_size.y}});
 
     int32_t total_samples = frame_index * config.samples_per_frame;
     ImGui::Text("%.1f FPS (%.3f ms)", ImGui::GetIO().Framerate, 1000.0f / ImGui::GetIO().Framerate);
     ImGui::Text("Samples: %d", total_samples);
     ImGui::Separator();
 
+    if (ImGui::CollapsingHeader("Post Processing", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::BeginDisabled(frame_index == 0);
+        post_preview->draw_controls(accumulation_texture, config.exposure);
+        ImGui::EndDisabled();
+        if (post_preview->frozen())
+        {
+            save_png = ImGui::Button("Save graded PNG");
+            if (!preview_export_status.empty()) ImGui::TextWrapped("%s", preview_export_status.c_str());
+        }
+    }
+    if (!post_preview->frozen()) draw_scene_controls();
+    gui::imgui_fixed_window_end();
+
+    if (post_preview->frozen())
+    {
+        // Keep the entire captured frame visible beside the controls, including after a window resize.
+        const int panel_pixels = static_cast<int>(std::lround(double(panel_width) * framebuffer_size.x / window_size.x));
+        const int available_width = std::max(1, framebuffer_size.x - panel_pixels);
+        const double scale = std::min(double(available_width) / current_width, double(framebuffer_size.y) / current_height);
+        const int w = std::max(1, static_cast<int>(std::lround(current_width * scale)));
+        const int h = std::max(1, static_cast<int>(std::lround(current_height * scale)));
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(0.f, 0.f, 0.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        const GLuint graded = post_preview->draw({0, {panel_pixels + (available_width - w) / 2, (framebuffer_size.y - h) / 2, w, h}});
+        if (save_png)
+        {
+            try { preview_export_status = save_graded_png(graded, {current_width, current_height}); }
+            catch (const std::exception & e) { preview_export_status = e.what(); }
+        }
+        dragging = left_mouse_down = camera.panning = false;
+    }
+    else
+    {
+        preview_export_status.clear();
+        if (draw_environment_composer_modal(env, env_ui, env_baked, environment_texture_1d, env_dirty)) clear_accumulation();
+        resize_accumulation(framebuffer_size);
+        render_frame(0, true);
+    }
+
+    imgui->end_frame();
+    gl_check_error(__FILE__, __LINE__);
+}
+
+void pathtracer_2d::draw_scene_controls()
+{
     if (ImGui::CollapsingHeader("Scene Controls", ImGuiTreeNodeFlags_DefaultOpen))
     {
         if (ImGui::SliderInt("Max Bounces", &config.max_bounces, 1, 32)) scene_dirty = true;
@@ -1107,30 +1235,28 @@ void pathtracer_2d::on_draw()
         const char * type_names[] = {"Circle", "Box", "Capsule", "Segment", "Lens", "N-gon", "Image SDF"};
         const char * mat_names[] = {"Diffuse", "Mirror", "Glass", "Water", "Diamond"};
 
-        for (int32_t i = 0; i < static_cast<int32_t>(scene.size()); ++i)
+        const bool scroll_list = scene.size() > 24;
+        if (scroll_list) ImGui::BeginChild("primitive-list", ImVec2(0, 12 * ImGui::GetTextLineHeightWithSpacing()));
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(scene.size()));
+        while (clipper.Step())
         {
-            scene_primitive & sp = scene[i];
-            ImGui::PushID(i);
-
-            bool is_selected = (i == selected_index);
-
-            char label[128];
-            const char * vis_tag = "";
-            if (sp.visibility == visibility_mode::primary_holdout) vis_tag = " [H]";
-            else if (sp.visibility == visibility_mode::primary_no_direct) vis_tag = " [ND]";
-            snprintf(label, sizeof(label), "%s %d (%s)%s",
-                type_names[static_cast<int>(sp.type)], i,
-                mat_names[static_cast<int>(sp.mat)],
-                sp.emission > 0.0f ? " [E]" : "");
-            if (vis_tag[0] != '\0') strncat(label, vis_tag, sizeof(label) - strlen(label) - 1);
-
-            if (ImGui::Selectable(label, is_selected))
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
             {
-                selected_index = is_selected ? -1 : i;
+                const scene_primitive & sp = scene[i];
+                ImGui::PushID(i);
+                const bool is_selected = (i == selected_index);
+                const char * vis_tag = "";
+                if (sp.visibility == visibility_mode::primary_holdout) vis_tag = " [H]";
+                else if (sp.visibility == visibility_mode::primary_no_direct) vis_tag = " [ND]";
+                char label[128];
+                snprintf(label, sizeof(label), "%s %d (%s)%s%s", type_names[static_cast<int>(sp.type)], i,
+                    mat_names[static_cast<int>(sp.mat)], sp.emission > 0.0f ? " [E]" : "", vis_tag);
+                if (ImGui::Selectable(label, is_selected)) selected_index = is_selected ? -1 : i;
+                ImGui::PopID();
             }
-
-            ImGui::PopID();
         }
+        if (scroll_list) ImGui::EndChild();
 
         if (selected_index >= 0 && ImGui::Button("Delete Selected"))
         {
@@ -1411,14 +1537,6 @@ void pathtracer_2d::on_draw()
     }
 
     draw_export_scene_modal();
-    gui::imgui_fixed_window_end();
-
-    if (draw_environment_composer_modal(env, env_ui, env_baked, environment_texture_1d, env_dirty)) clear_accumulation();
-
-    imgui->end_frame();
-
-
-    gl_check_error(__FILE__, __LINE__);
 }
 
 int main(int argc, char * argv[])
@@ -1426,9 +1544,25 @@ int main(int argc, char * argv[])
     try
     {
         polymer::parse_app_args(argc, argv);
-        pathtracer_2d app;
+        int2 size = {1920, 1080};
+        bool show_ui = true;
+        for (int i = 1; i < argc; ++i)
+        {
+            if (std::string(argv[i]) == "--no-ui") show_ui = false;
+            else if (std::string(argv[i]) == "--size")
+            {
+                if (i + 2 >= argc) throw std::runtime_error("--size requires width and height");
+                size.x = std::stoi(argv[++i]);
+                size.y = std::stoi(argv[++i]);
+                if (size.x < 1 || size.y < 1) throw std::runtime_error("invalid window size");
+            }
+        }
+        const auto & harness = polymer::get_app_harness_config();
+        const bool capture = !show_ui && !harness.capture_path.empty();
+        pathtracer_2d app(capture ? int2{64, 64} : size, show_ui);
         for (int i = 1; i + 1 < argc; ++i) if (std::string(argv[i]) == "--scene" && !app.load_scene_from_file(argv[i + 1])) throw std::runtime_error(std::string("could not load scene ") + argv[i + 1]);
-        app.main_loop();
+        if (capture) app.capture_offscreen(size, harness);
+        else app.main_loop();
     }
     catch (const std::exception & e)
     {

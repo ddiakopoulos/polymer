@@ -238,7 +238,7 @@ struct path_tracer_config
     int32_t samples_per_frame = 1;
     float environment_intensity = 0.000f;
     float firefly_clamp = 32.0f;
-    float exposure = 0.25;
+    float exposure = 0.42f;
     bool strict_layer_masking = true;
     bool debug_overlay = false;
 };

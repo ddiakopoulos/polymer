@@ -21,3 +21,8 @@ target_link_libraries(${PROJECT_NAME} "polymer-gfx-gl")
 target_link_libraries(${PROJECT_NAME} "polymer-engine")
 
 set_target_properties(${PROJECT_NAME} PROPERTIES FOLDER "apps")
+
+add_executable(2dpt-frozen-preview-check EXCLUDE_FROM_ALL tests/frozen-preview-check.cpp)
+target_compile_features(2dpt-frozen-preview-check PRIVATE cxx_std_17)
+target_link_libraries(2dpt-frozen-preview-check PRIVATE polymer-app-base)
+set_target_properties(2dpt-frozen-preview-check PROPERTIES FOLDER "tests")

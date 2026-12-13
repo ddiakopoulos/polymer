@@ -22,7 +22,7 @@
 //   RGBA8 display target at size; display passes ping-pong through RGBA8; the present draws the last display texture
 //   into out.rect of out.framebuffer with a full-screen triangle, texel for texel when size equals the rect and
 //   bilinear when it is a multiple (supersampling). Nothing is cleared.
-// - passthrough applies neither a curve nor the OETF (display-referred input); every other operator ends in the OETF.
+// - passthrough accepts display-referred input. Other operators encode sRGB when display_transform::encode_srgb is set.
 // - Targets exist only while the enabled passes need them: an RGBA16F ping per HDR pass up to two, one extra RGBA8
 //   ping with any display pass. The returned display texture is valid until the next run() or release_targets().
 // - GL state: run() snapshots the caller's state and restores it on exit (gl_state_snapshot, §5.4), then binds sampler
@@ -47,6 +47,7 @@ namespace polymer
         float exposure_ev = 0.f;
         float2 agx_grade = {1.f, 1.f};      // (power, saturation) inside AgX, before the outset; sand_dunes: (1.22, 1.25)
         bool dither = true;                 // +-0.5/255 after the OETF; passthrough looks set it false
+        bool encode_srgb = true;            // set false to match a display that presents curve values directly
     };
 
     struct post_context
@@ -171,6 +172,7 @@ namespace polymer
             output_transform_program.uniform("u_exposure", std::exp2(transform.exposure_ev));
             output_transform_program.uniform("u_agx_grade", transform.agx_grade);
             output_transform_program.uniform("u_dither", transform.dither ? 1 : 0);
+            output_transform_program.uniform("u_skip_srgb", transform.encode_srgb ? 0 : 1);
             draw_fullscreen_triangle(vao);
 
             const GLuint display = run_post_passes(display_passes, display_pings[0].color(), size, time, display_pings, 1, GL_RGBA8);
